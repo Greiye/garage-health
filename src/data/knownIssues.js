@@ -57,7 +57,7 @@ const ESSEX_38 = [
   {
     key: 'clutch',
     title: 'Clutch, cable and self-adjusting quadrant',
-    why: '1999-2004 Mustangs use a cable clutch with a plastic self-adjusting quadrant. The quadrant teeth strip and the firewall flexes, giving a high or inconsistent engagement. If the car has a swapped transmission (for example a TR-3650), note it here.',
+    why: '1999-2004 Mustangs use a cable clutch with a plastic self-adjusting quadrant. The quadrant teeth strip and the firewall flexes, giving a high or inconsistent engagement. This car has the stock T-5.',
     symptoms: ['Engagement point high or changing', 'Grinding into gears (not fully releasing)', 'Clicking from the pedal box', 'Slipping under load in 3rd/4th', 'Chatter on take-off'],
     dtcs: [],
     parts: ['clutch', 'clutch_cable', 'transmission'],
