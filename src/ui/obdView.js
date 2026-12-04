@@ -1,5 +1,6 @@
 import { db, getSetting, setSetting } from '../data/db.js';
-import { addFlag } from '../data/repo.js';
+import { addFlag, setOdometer } from '../data/repo.js';
+import { distanceFromRows } from '../data/records.js';
 import { BluetoothTransport, normalizeMac, setKeepAwake, WebSerialTransport, WebBleTransport, DemoTransport, Elm327, Poller, RecordingService } from '../obd/elm327.js';
 import { applyKeepScreenOn } from './display.js';
 import { CHANNELS, PIDS, evaluate } from '../obd/pids.js';
@@ -304,13 +305,14 @@ async function connect(app, el, transport, address, name) {
 }
 
 async function disconnect(app, el) {
+  const wasDemo = live.transport instanceof DemoTransport;
   live.poller?.stop();
   try { await live.transport?.disconnect(); } catch {}
   live.status = 'disconnected';
   live.elm = live.poller = live.transport = live.info = null;
   if (live.recording?.rows.length) {
     stopRecordingNotice();
-    await saveSession(app, { name: `Live session ${new Date().toLocaleString()}`, source: 'live', rows: live.recording.rows });
+    await saveSession(app, { name: `Live session ${new Date().toLocaleString()}`, source: wasDemo ? 'demo' : 'live', rows: live.recording.rows });
   }
   stopRecordingNotice();
   live.recording = null;
@@ -414,7 +416,28 @@ async function saveSession(app, { name, source, rows, mapping, unmatched }) {
   for (const r of rows) {
     for (const h of evaluate(r)) if (!seen.has(h.code)) { seen.add(h.code); alerts.push({ ...h, at: r.t }); }
   }
-  return db.obdSessions.add({ vehicleId: app.st.vehicle.id, date: new Date().toISOString(), name, source, rowCount: rows.length, rows: downsample(rows), stats, alerts, mapping, unmatched });
+  const id = await db.obdSessions.add({ vehicleId: app.st.vehicle.id, date: new Date().toISOString(), name, source, rowCount: rows.length, rows: downsample(rows), stats, alerts, mapping, unmatched });
+  if (source === 'live') await odometerFromDrive(app, rows);
+  return id;
+}
+
+// Adds the distance driven in a live session (from vehicle speed) to the
+// odometer. Fractions carry over so short trips still add up.
+async function odometerFromDrive(app, rows) {
+  try {
+    if (!(await getSetting('obdOdometer', true))) return;
+    const v = app.st.vehicle;
+    if (v.odometer == null) return;
+    const key = `obdOdoCarry:${v.id}`;
+    const total = distanceFromRows(rows) + (await getSetting(key, 0));
+    const whole = Math.floor(total);
+    await setSetting(key, total - whole);
+    if (whole >= 1) {
+      await setOdometer(v.id, v.odometer + whole, new Date().toISOString().slice(0, 10), 'obd');
+      toast(`Odometer +${whole} mi from this drive (${(v.odometer + whole).toLocaleString()} mi)`, 4000);
+      await app.refresh({ keepPanel: true });
+    }
+  } catch (err) { console.error(err); }
 }
 
 async function importCsv(app, el, files) {

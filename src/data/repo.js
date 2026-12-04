@@ -5,6 +5,7 @@ import { buildInspection, buildTests, summarizeRun } from './inspection.js';
 import { buildCatalog, mergeCatalog } from './catalog.js';
 import { VEHICLE_CATALOGS } from './catalogs/index.js';
 import { withSchedule } from './schedule.js';
+import { loadRecords, fluidStatus, FLUIDS } from './records.js';
 
 // Virtual slots light several meshes at once.
 export const VIRTUAL_SLOTS = { tires: ['tire_FL', 'tire_FR', 'tire_RL', 'tire_RR'] };
@@ -123,6 +124,19 @@ export async function loadVehicleState(vehicleId) {
       markChecked(pid, r.date, r.miles);
     }
   }
+  // Fluid use from top-ups: a high rate puts a computed (not stored) flag on
+  // the parts that usually cause it, so they color on the model.
+  const records = await loadRecords(vehicleId);
+  for (const k of Object.keys(FLUIDS)) {
+    const fs = fluidStatus(k, records.topups, services, parts, vehicle.odometer);
+    if (!fs || (fs.level !== 'red' && fs.level !== 'yellow')) continue;
+    for (const key of FLUIDS[k].parts) {
+      const p = visible.find((x) => x.key === key);
+      if (!p) continue;
+      if (!flagMap.has(p.id)) flagMap.set(p.id, []);
+      flagMap.get(p.id).push({ source: 'fluid', severity: fs.level === 'red' ? 'warn' : 'watch', text: `${FLUIDS[k].label} use ${fs.rate.toFixed(2)} ${FLUIDS[k].unit}/1,000 mi`, computed: true });
+    }
+  }
   const ctx = { odometer: vehicle.odometer, today: todayISO(), lastService, component, flags: flagMap, inspected, checked };
   const health = new Map();
   for (const p of visible) health.set(p.id, partHealth(p, ctx));
@@ -145,7 +159,7 @@ export async function loadVehicleState(vehicleId) {
     const levels = ps.map((p) => health.get(p.id).level);
     slotHealth.set(s, { level: worstLevel(levels), blink: ps.some((p) => health.get(p.id).blink), parts: ps });
   }
-  return { vehicle, parts: visible, allParts: parts, components, services, flags, component, lastService, checked, health, slotHealth, inspections };
+  return { vehicle, parts: visible, allParts: parts, components, services, flags, component, lastService, checked, health, slotHealth, inspections, records };
 }
 
 export async function addFlag({ vehicleId, partId, source = 'user', severity = 'warn', text, code }) {

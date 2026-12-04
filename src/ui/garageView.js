@@ -1,6 +1,9 @@
 import { getCustomModel, saveCustomModel, removeCustomModel, placeholderFor } from '../scene/customModel.js';
 import { syncCardHTML, onSyncClick, openSyncSetup } from './syncView.js';
-import { db, setSetting, exportBackup, importBackup, todayISO } from '../data/db.js';
+import { db, setSetting, getSetting, exportBackup, importBackup, todayISO } from '../data/db.js';
+import { warrantyStatus, warrantyText } from '../data/records.js';
+import { decodeVin, VIN_RE } from '../data/nhtsa.js';
+import { getNotifySettings, setNotifySettings, requestPermission, checkNotifications } from './notify.js';
 import { createVehicle, applyOptions, setOdometer } from '../data/repo.js';
 import { PRESETS, OPTION_FIELDS, SYSTEMS } from '../data/templates.js';
 import { exportServicesCsv, exportPartsCsv, exportTiresCsv, exportCostsCsv } from './csvExport.js';
@@ -15,6 +18,10 @@ export async function renderGarage(app, el) {
   const syncCard = await syncCardHTML();
   const cm = await getCustomModel(v.id).catch(() => null);
   const keepOn = await getKeepScreenOn();
+  const ns = await getNotifySettings();
+  const obdOdo = await getSetting('obdOdometer', true);
+  const warranties = app.st.parts.map((p) => ({ p, c: app.st.component.get(p.id) })).map((x) => ({ ...x, w: warrantyStatus(x.c, v.odometer) })).filter((x) => x.w);
+  const activeW = warranties.filter((x) => x.w.active !== false);
   el.innerHTML = `
   <section class="card"><div class="sec-head"><h3>Vehicles</h3><button class="btn small primary" data-act="add">Add vehicle</button></div>
     <ul class="list">${vehicles.map((x) => `<li class="row-item ${x.id === v.id ? 'current' : ''}" data-vehicle="${x.id}"><span class="swatch" style="background:${esc(x.bodyColor)}"></span><div class="grow"><div>${esc(x.name)}</div><div class="muted small">${esc([x.engine, x.transmission].filter(Boolean).join(' · '))} · ${fmtMi(x.odometer)}</div></div>${x.id === v.id ? '<span class="muted small">current</span>' : '<span>›</span>'}</li>`).join('')}</ul>
@@ -35,7 +42,18 @@ export async function renderGarage(app, el) {
     <label class="row-item"><span class="grow">Keep screen on<div class="muted small">Stops the screen from sleeping while the app is open. Only applies while this app is on screen; this device only.</div></span><input type="checkbox" data-keep-on ${keepOn ? 'checked' : ''}></label>
   </section>
 
+  <section class="card"><h3>Notifications</h3>
+    <label class="row-item"><span class="grow">Remind me about due maintenance<div class="muted small">${window.Capacitor?.isNativePlatform?.() ? 'Phone notifications for overdue items when you open the app, plus reminders scheduled ahead for date-based items (they fire with the app closed).' : 'Browser notifications while the app is open. Install the Android app for reminders with the app closed.'}</div></span><input type="checkbox" data-notify ${ns.enabled ? 'checked' : ''}></label>
+    ${ns.enabled ? `<div class="grid2"><label>Warn when due within (mi)<input type="number" data-notify-miles value="${ns.soonMiles}"></label><label>Reminder time<select data-notify-hour>${[7, 8, 9, 12, 17, 19].map((h) => `<option value="${h}" ${h === ns.hour ? 'selected' : ''}>${h}:00</option>`).join('')}</select></label></div>
+    <div class="actions"><button class="btn small" data-act="notify-test">Send summary now</button></div>` : ''}
+  </section>
+
+  <section class="card"><div class="sec-head"><h3>Warranties</h3><span class="muted small">${activeW.length} active</span></div>
+    ${warranties.length ? `<ul class="list compact">${warranties.sort((a, b) => (b.w.active === true) - (a.w.active === true) || (a.w.daysLeft ?? 1e9) - (b.w.daysLeft ?? 1e9)).map(({ p, w }) => `<li class="row-item" data-part="${p.id}"><span class="dot lv-${w.active === false ? 'unknown' : w.soon ? 'yellow' : 'green'}"></span><div class="grow"><div>${esc(p.name)}</div><div class="muted small">${esc(warrantyText(w))}</div></div><span>›</span></li>`).join('')}</ul>` : '<p class="muted small">No warranties recorded. When you install a part, fill in Warranty (months / miles / lifetime) and attach the receipt in the service entry.</p>'}
+  </section>
+
   <section class="card"><div class="sec-head"><h3>Odometer</h3><button class="btn small" data-act="odo">Update</button></div>
+    <label class="row-item"><span class="grow">Update from OBD drives<div class="muted small">Adds the distance from the speed readings of each recorded live session.</div></span><input type="checkbox" data-obd-odo ${obdOdo ? 'checked' : ''}></label>
     <ul class="list compact">${odo.slice(0, 8).map((o) => `<li class="row-item"><span class="grow">${fmtDate(o.date)}</span><span>${fmtMi(o.miles)}</span><span class="muted small">${esc(o.source)}</span></li>`).join('')}</ul>
   </section>
 
@@ -59,6 +77,16 @@ export async function renderGarage(app, el) {
     const t = e.target.closest('[data-act],[data-vehicle],[data-unhide],[data-csv-x],[data-sync]');
     if (t?.dataset.sync) return onSyncClick(app, t.dataset.sync, () => renderGarage(app, el));
     if (e.target.matches('[data-keep-on]')) return setKeepScreenOn(e.target.checked);
+    if (e.target.matches('[data-obd-odo]')) return setSetting('obdOdometer', e.target.checked);
+    if (e.target.matches('[data-notify]')) {
+      const on = e.target.checked && (await requestPermission());
+      if (e.target.checked && !on) toast('Notifications are blocked. Allow them in the phone or browser settings.', 5000);
+      await setNotifySettings({ ...ns, enabled: on });
+      if (on) await checkNotifications(app, { force: true });
+      return renderGarage(app, el);
+    }
+    const pp = e.target.closest('li[data-part]');
+    if (pp) return app.openPart(+pp.dataset.part);
     if (!t) return;
     if (t.dataset.vehicle) { await setSetting('currentVehicle', +t.dataset.vehicle); return app.loadVehicle(+t.dataset.vehicle); }
     if (t.dataset.unhide) { await db.parts.update(+t.dataset.unhide, { hidden: false, userHidden: false }); return app.refresh(); }
@@ -67,17 +95,20 @@ export async function renderGarage(app, el) {
     if (a === 'add') openVehicleWizard(app);
     if (a === 'edit') openVehicleEdit(app);
     if (a === 'odo') openOdometer(app);
+    if (a === 'notify-test') { const r = await checkNotifications(app, { force: true }); toast(r ? `Sent. ${r.scheduled ? `${r.scheduled} reminders scheduled.` : ''}` : 'Notifications are off'); }
     if (a === 'model-reset') { await removeCustomModel(v.id); app.viewer.setVehicle(v.options, v.bodyColor, v); toast('Built-in model'); return renderGarage(app, el); }
     if (a === 'custom') openCustomPart(app);
     if (a === 'export') { download(await exportBackup(), `garage-health-backup-${todayISO()}.json`); toast('Backup exported'); }
     if (a === 'delete') {
       if (!(await confirmDialog(`Delete ${v.name} and all of its history, photos and receipts? Export a backup first if unsure.`, 'Delete vehicle'))) return;
-      for (const t2 of ['parts', 'components', 'services', 'attachments', 'flags', 'obdSessions', 'dtcs', 'odometer']) await db[t2].where({ vehicleId: v.id }).delete();
+      for (const t2 of ['parts', 'components', 'services', 'attachments', 'flags', 'obdSessions', 'dtcs', 'odometer', 'topups', 'fuel']) await db[t2].where({ vehicleId: v.id }).delete();
       await db.vehicles.delete(v.id);
       const next = await db.vehicles.toCollection().first();
       if (next) app.loadVehicle(next.id); else location.reload();
     }
   };
+  el.querySelector('[data-notify-miles]')?.addEventListener('change', async (e) => setNotifySettings({ ...ns, soonMiles: +e.target.value || 500 }));
+  el.querySelector('[data-notify-hour]')?.addEventListener('change', async (e) => { await setNotifySettings({ ...ns, hour: +e.target.value }); checkNotifications(app); });
   el.querySelector('[data-model]').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -130,7 +161,7 @@ const vehicleFields = (v) => `<div class="grid3">
   <label>Trim<input name="trim" value="${esc(v.trim ?? '')}"></label>
   <label>Engine<input name="engine" value="${esc(v.engine ?? '')}"></label>
   <label>Transmission<input name="transmission" value="${esc(v.transmission ?? '')}"></label>
-  <label>VIN<input name="vin" value="${esc(v.vin ?? '')}" maxlength="17"></label>
+  <label>VIN<span class="row"><input name="vin" value="${esc(v.vin ?? '')}" maxlength="17" class="grow" autocapitalize="characters"><button type="button" class="btn small" data-decode-vin title="Fill in year, make, model, engine and configuration from NHTSA">Decode</button></span></label>
   <label>Body color<input name="bodyColor" type="color" value="${esc(v.bodyColor || '#888888')}"></label>
   <label>Nickname<input name="name" value="${esc(v.name ?? '')}" placeholder="optional"></label></div>`;
 const readVehicle = (fd) => ({ year: num(fd.get('year')), make: fd.get('make').trim(), model: fd.get('model').trim(), trim: fd.get('trim').trim(), engine: fd.get('engine').trim(), transmission: fd.get('transmission').trim(), vin: fd.get('vin').trim().toUpperCase(), bodyColor: fd.get('bodyColor') });
@@ -144,7 +175,7 @@ export function openVehicleWizard(app, { first = false } = {}) {
     <details><summary>Configuration</summary><p class="muted small">Decides which parts exist and how the 3D model is built. Change later in Garage.</p><div data-opts>${optionInputs(preset0.options)}</div></details>
     <div class="row ${first ? 'between' : 'end'}">${first ? '<button class="btn" type="button" data-from-sync>Already using it on another device? Sync from GitHub</button>' : '<button class="btn" type="button" data-close>Cancel</button>'}<button class="btn primary" type="submit">Create</button></div></form>`, {
     wide: true,
-    onMount: (root, close) => { root.querySelector('[data-from-sync]')?.addEventListener('click', () => { close(); openSyncSetup(() => location.reload()); }); root.querySelector('[name=preset]').addEventListener('change', (e) => {
+    onMount: (root, close) => { hookVinDecode(root); root.querySelector('[data-from-sync]')?.addEventListener('click', () => { close(); openSyncSetup(() => location.reload()); }); root.querySelector('[name=preset]').addEventListener('change', (e) => {
       const p = PRESETS.find((x) => x.id === e.target.value);
       root.querySelector('[data-vfields]').innerHTML = vehicleFields(p.vehicle);
       root.querySelector('[data-opts]').innerHTML = optionInputs(p.options);
@@ -159,12 +190,32 @@ export function openVehicleWizard(app, { first = false } = {}) {
   });
 }
 
+// Fills the vehicle form from the NHTSA VIN decoder. Only the VIN is sent.
+function hookVinDecode(root) {
+  root.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-decode-vin]');
+    if (!b) return;
+    const vin = root.querySelector('[name=vin]').value.trim().toUpperCase();
+    if (!VIN_RE.test(vin)) return toast('Enter the full 17-character VIN first', 4000);
+    b.disabled = true; b.textContent = '…';
+    try {
+      const r = await decodeVin(vin);
+      for (const [k, val] of Object.entries(r.vehicle)) { const i = root.querySelector(`[name=${k}]`); if (i && val != null && val !== '') i.value = val; }
+      const set = [];
+      for (const [k, val] of Object.entries(r.options)) { const sel = root.querySelector(`[name=opt_${k}]`); if (sel && [...sel.options].some((o) => o.value === String(val))) { if (sel.value !== String(val)) set.push(k); sel.value = String(val); } }
+      toast(r.error ? `Decoded with a warning: ${r.error}` : `Decoded: ${[r.vehicle.year, r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ')}${set.length ? `. Updated ${set.length} configuration setting${set.length > 1 ? 's' : ''}; check them before saving.` : ''}`, 6000);
+    } catch (err) { toast(`VIN decode failed: ${err.message}`, 6000); }
+    b.disabled = false; b.textContent = 'Decode';
+  });
+}
+
 function openVehicleEdit(app) {
   const v = app.st.vehicle;
   modal(`Edit ${v.name}`, `<form class="form">${vehicleFields(v)}
     <details><summary>Configuration</summary><p class="muted small">Parts that no longer apply are hidden, not deleted.</p>${optionInputs(v.options)}</details>
     <div class="row end"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, {
     wide: true,
+    onMount: (root) => hookVinDecode(root),
     onSubmit: async (fd) => {
       const upd = readVehicle(fd);
       upd.name = fd.get('name').trim() || [upd.year, upd.make, upd.model].filter(Boolean).join(' ') || v.name;

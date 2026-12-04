@@ -8,6 +8,8 @@ import { openRotation } from './rotation.js';
 import { vehicleCatalog } from '../data/repo.js';
 import { pnHTML } from './catalogView.js';
 import { mountLocation, locationSection } from './locationView.js';
+import { warrantyStatus, warrantyText } from '../data/records.js';
+import { partModelSection, mountPartModel } from './partModelView.js';
 
 export const chip = (level, extra = '', label) => `<span class="chip lv-${level}">${esc(label || LEVELS[level].label)}${extra}</span>`;
 export const dot = (level, blink) => `<span class="dot lv-${level} ${blink ? 'blink' : ''}"></span>`;
@@ -26,7 +28,8 @@ export function partRow(app, p) {
   const h = app.st.health.get(p.id);
   const c = app.st.component.get(p.id);
   const sub = h.reasons[0]?.text || (c?.brand ? `${c.brand} ${c.model || ''}` : 'No data yet');
-  return `<li class="row-item" data-part="${p.id}">${dot(h.level, h.blink)}<div class="grow"><div>${esc(p.name)}</div><div class="muted small">${esc(sub)}</div></div>${chip(h.level, '', h.levelLabel)}</li>`;
+  const w = warrantyStatus(c, app.st.vehicle.odometer);
+  return `<li class="row-item" data-part="${p.id}">${dot(h.level, h.blink)}<div class="grow"><div>${esc(p.name)}${w?.active ? ` <span class="wbadge" title="${esc(warrantyText(w))}">W</span>` : ''}</div><div class="muted small">${esc(sub)}</div></div>${chip(h.level, '', h.levelLabel)}</li>`;
 }
 
 export async function renderPart(app, el, partId) {
@@ -57,6 +60,7 @@ export async function renderPart(app, el, partId) {
   ${h.reasons.length ? `<ul class="reasons">${h.reasons.map((r) => `<li>${dot(r.level)} ${esc(r.text)}</li>`).join('')}</ul>` : ''}
   ${p.notes ? `<p class="note">${esc(p.notes)}</p>` : ''}
   ${locationSection()}
+  ${partModelSection(p)}
   ${catalogFor(st.vehicle, p)}
 
   <div class="actions">
@@ -83,7 +87,7 @@ export async function renderPart(app, el, partId) {
       ${kv('Miles on it', usedMiles != null ? fmtMi(usedMiles) : '')}
       ${kv('Price', fmtMoney(comp.price))}
       ${kv('Bought from', comp.vendor)}
-      ${kv('Warranty', [comp.warrantyMonths && `${comp.warrantyMonths} mo`, comp.warrantyMiles && fmtMi(comp.warrantyMiles)].filter(Boolean).join(' / '))}
+      ${kv('Warranty', warrantyText(warrantyStatus(comp, odo)) || [comp.warrantyMonths && `${comp.warrantyMonths} mo`, comp.warrantyMiles && fmtMi(comp.warrantyMiles)].filter(Boolean).join(' / '))}
       ${tire && comp.positionHistory?.length > 1 ? kv('Positions', comp.positionHistory.map((x) => (st.allParts.find((pp) => pp.id === x.partId)?.position || '?')).join(' → ')) : ''}
     </dl>
     ${compAtts.length ? `<div class="thumbs">${compAtts.map(thumb).join('')}</div>` : ''}
@@ -116,6 +120,7 @@ export async function renderPart(app, el, partId) {
   </section>`;
 
   try { mountLocation(app, el.querySelector('[data-loc-host]'), p); } catch (err) { console.error(err); el.querySelector('section.loc').hidden = true; }
+  try { mountPartModel(el.querySelector('[data-pm-host]'), p, h.level); } catch (err) { console.error(err); }
   el.querySelector('[data-back]').onclick = () => app.showTab('health');
   el.onclick = async (e) => {
     const a = e.target.closest('[data-act]')?.dataset.act;

@@ -32,6 +32,12 @@ db.version(2).stores({
   inspections: '++id, vehicleId, date, status',
 });
 
+// v3: fluid top-ups between services, and fuel fill-ups (MPG, fuel cost)
+db.version(3).stores({
+  topups: '++id, vehicleId, date, fluid',
+  fuel: '++id, vehicleId, date',
+});
+
 export async function getSetting(key, fallback = null) {
   const row = await db.settings.get(key);
   return row ? row.value : fallback;
