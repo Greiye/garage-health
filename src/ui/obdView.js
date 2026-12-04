@@ -84,7 +84,7 @@ export async function renderObd(app, el) {
 
   <section class="card">
     <div class="sec-head"><h3>Trouble codes</h3>${live.status === 'connected' && activeDtcs.length ? '<button class="btn small danger" data-act="cleardtc">Clear codes</button>' : ''}</div>
-    ${activeDtcs.length ? `<ul class="list">${activeDtcs.map((d) => `<li class="row-item"><span class="dot lv-${dtcSeverity(d.code) === 'critical' ? 'red' : 'orange'} ${dtcSeverity(d.code) === 'critical' ? 'blink' : ''}"></span><div class="grow"><b>${esc(d.code)}</b>${d.pending ? ' <span class="muted small">pending</span>' : ''}<div class="small">${esc(describeDtc(d.code))}</div><div class="muted small">First seen ${fmtDate(d.firstSeen?.slice(0, 10))} · ${partsForDtc(d.code).length ? 'Lights up: ' + esc(partsForDtc(d.code).map((k) => app.st.parts.find((p) => p.key === k)?.name).filter(Boolean).join(', ')) : 'No part mapping'}</div></div><button class="btn small" data-dtc-off="${d.id}">Mark fixed</button></li>`).join('')}</ul>` : '<p class="muted small">No active codes recorded.</p>'}
+    ${activeDtcs.length ? `<ul class="list">${activeDtcs.map((d) => `<li class="row-item"><span class="dot lv-${dtcSeverity(d.code) === 'critical' ? 'red' : 'orange'} ${dtcSeverity(d.code) === 'critical' ? 'blink' : ''}"></span><div class="grow"><b>${esc(d.code)}</b>${d.pending ? ' <span class="muted small">pending</span>' : ''}<div class="small">${esc(describeDtc(d.code))}</div>${d.freeze ? `<div class="small ff">Freeze frame: ${esc(freezeLine(d.freeze))}</div>` : ''}<div class="muted small">First seen ${fmtDate(d.firstSeen?.slice(0, 10))} · ${partsForDtc(d.code).length ? 'Lights up: ' + esc(partsForDtc(d.code).map((k) => app.st.parts.find((p) => p.key === k)?.name).filter(Boolean).join(', ')) : 'No part mapping'}</div></div><button class="btn small" data-dtc-off="${d.id}">Mark fixed</button></li>`).join('')}</ul>` : '<p class="muted small">No active codes recorded.</p>'}
     <form class="row" data-manual-dtc><input name="code" placeholder="Add code from another scanner, e.g. P0171" class="grow" pattern="[PCBUpcbu][0-9A-Fa-f]{4}"><button class="btn">Add</button></form>
     ${dtcs.filter((d) => !d.active).length ? `<details class="small"><summary>Past codes (${dtcs.filter((d) => !d.active).length})</summary><ul>${dtcs.filter((d) => !d.active).map((d) => `<li>${esc(d.code)} · ${esc(describeDtc(d.code))} · ${fmtDate(d.firstSeen?.slice(0, 10))} → ${fmtDate(d.clearedAt?.slice(0, 10))}</li>`).join('')}</ul></details>` : ''}
   </section>
@@ -403,7 +403,31 @@ async function recordDtcs(app, stored, pending) {
       if (p) await addFlag({ vehicleId: vid, partId: p.id, source: 'dtc', severity: isPending ? 'watch' : dtcSeverity(code), text: `${code} ${describeDtc(code)}`, code: `dtc:${code}` });
     }
   }
+  // Freeze frame (mode 02): conditions when the PCM stored the code. Kept on the code's row for the shop sheet.
+  if (stored.length && live.elm?.readFreezeFrame) {
+    try {
+      const ff = await live.elm.readFreezeFrame();
+      if (ff) {
+        const row = await db.dtcs.where({ vehicleId: vid, code: ff.code || stored[0] }).filter((d) => d.active).first();
+        if (row && !row.freeze) await db.dtcs.update(row.id, { freeze: { ...ff, miles: app.st.vehicle.odometer ?? null } });
+      }
+    } catch (e) { console.warn('freeze frame', e); }
+  }
   await app.refresh({ keepPanel: true });
+}
+
+// Latest live values, for the symptom log's OBD snapshot. null when not connected.
+export function liveSnapshot() {
+  if (live.status !== 'connected' || !live.sample || !Object.keys(live.sample).length) return null;
+  return { at: new Date(live.sample.t || Date.now()).toISOString(), values: { ...live.sample }, codes: [...live.dtcCodes] };
+}
+
+// One-line freeze frame summary.
+export function freezeLine(ff) {
+  if (!ff?.values) return '';
+  const v = ff.values;
+  const f = (k, lab, dp = 0, u = '') => (v[k] != null ? `${lab} ${(+v[k]).toFixed(dp)}${u}` : null);
+  return [f('rpm', '', 0, ' rpm'), f('speed', '', 0, ' mph'), f('coolant', 'ECT', 0, '°F'), f('load', 'load', 0, '%'), f('ltft1', 'LTFT1', 1, '%'), f('ltft2', 'LTFT2', 1, '%'), f('stft1', 'STFT1', 1, '%'), f('stft2', 'STFT2', 1, '%'), f('map', 'MAP', 0, ' kPa'), f('maf', 'MAF', 1, ' g/s'), f('throttle', 'TPS', 0, '%'), f('iat', 'IAT', 0, '°F')].filter(Boolean).join(' · ').trim();
 }
 
 async function saveSession(app, { name, source, rows, mapping, unmatched }) {

@@ -32,6 +32,14 @@ db.version(2).stores({
   inspections: '++id, vehicleId, date, status',
 });
 
+// v4 (v3 is taken by the fluid/fuel log): symptom log and known-issue status.
+db.version(4).stores({
+  // Symptom notes for the shop: when it happens, how often, linked OBD snapshot.
+  symptoms: '++id, vehicleId, date, status',
+  // Per-vehicle status of known issues (catalog key or custom), with check results.
+  issues: '++id, vehicleId, key',
+});
+
 export async function getSetting(key, fallback = null) {
   const row = await db.settings.get(key);
   return row ? row.value : fallback;
@@ -65,7 +73,7 @@ export async function exportBackup() {
 }
 
 // Settings that belong to this device only (sync credentials and state).
-export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn'];
+export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'shareToken'];
 
 export async function importBackup(file) {
   const data = JSON.parse(await file.text());
