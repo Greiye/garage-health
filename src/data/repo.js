@@ -247,7 +247,9 @@ async function syncParts(vehicleId) {
   const existing = await db.parts.where({ vehicleId }).toArray();
   const have = new Set(existing.map((p) => p.key));
   const preset = PRESETS.find((p) => p.id === v.presetId);
-  const missing = buildPartList(v.options).filter((d) => !have.has(d.key));
+  // Options added in newer versions come from the preset until the user sets them.
+  const opts = { ...BASE_OPTIONS, ...(preset?.options || {}), ...(v.options || {}) };
+  const missing = buildPartList(opts).filter((d) => !have.has(d.key));
   if (missing.length) await db.parts.bulkAdd(missing.map((d) => ({ ...d, vehicleId, notes: preset?.partNotes?.[d.key] || '' })));
   // Spec sheet updates: rows still marked "verify" (not confirmed by the
   // user) take the preset's newer value; new preset rows are added.

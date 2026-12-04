@@ -43,17 +43,23 @@ export function buildPartList(o) {
   add({ key: 'head_gaskets', name: 'Head gaskets', system: 'Engine', ...(v ? { slot: 'headGasket_L', also: ['headGasket_R'] } : { slot: 'headGasket' }), im: 0, mo: 0 });
   add({ key: 'timing', name: o.timing === 'belt' ? 'Timing belt' : 'Timing chain & guides', system: 'Engine', slot: 'frontCover',
     im: o.timing === 'belt' ? 90000 : 0, mo: o.timing === 'belt' ? 84 : 0 });
-  add({ key: 'pcv', name: 'PCV valve', system: 'Engine', slot: 'intake', im: 60000, mo: 60 });
+  add({ key: 'pcv', name: 'PCV valve', system: 'Engine', slot: 'pcvValve', im: 60000, mo: 60 });
   add({ key: 'engine_mount_L', name: 'Engine mount left', system: 'Engine', slot: 'mount_L', position: 'L', im: 0, mo: 0 });
   add({ key: 'engine_mount_R', name: 'Engine mount right', system: 'Engine', slot: 'mount_R', position: 'R', im: 0, mo: 0 });
   add({ key: 'front_cover', name: 'Timing cover gasket & front crank seal', system: 'Engine', slot: 'frontCover', im: 0, mo: 0 });
   add({ key: 'rear_main_seal', name: 'Rear main seal', system: 'Engine', slot: 'rearMain', im: 0, mo: 0 });
   add({ key: 'cam_sensor', name: 'Camshaft position sensor', system: 'Engine', slot: 'camSensor', im: 0, mo: 0 });
   add({ key: 'crank_sensor', name: 'Crankshaft position sensor', system: 'Engine', slot: 'crankSensor', im: 0, mo: 0 });
+  add({ key: 'harmonic_balancer', name: 'Harmonic balancer / crank pulley', system: 'Engine', slot: 'crankPulley', im: 0, mo: 0 });
+  add({ key: 'knock_sensor', name: 'Knock sensor', system: 'Engine', slot: 'knockSensor', im: 0, mo: 0 });
+  add({ key: 'vacuum_hoses', name: 'Vacuum hoses & lines', system: 'Engine', slot: 'vacuumHoses', im: 0, mo: 0 });
+  if (v) for (const s of ['L', 'R']) add({ key: `exh_manifold_${s}`, name: `Exhaust manifold & gasket ${s === 'L' ? 'left' : 'right'}`, system: 'Exhaust & emissions', slot: `exhManifold_${s}`, position: s, im: 0, mo: 0 });
+  else add({ key: 'exh_manifold', name: 'Exhaust manifold & gasket', system: 'Exhaust & emissions', slot: 'exhManifold', im: 0, mo: 0 });
 
   // ---------- Lubrication ----------
   add({ key: 'oil', name: 'Engine oil & filter', system: 'Lubrication', slot: 'oil', im: 5000, mo: 6 });
   add({ key: 'oil_pan_gasket', name: 'Oil pan gasket', system: 'Lubrication', slot: 'oilPanGasket', im: 0, mo: 0 });
+  add({ key: 'oil_pressure_sender', name: 'Oil pressure sender', system: 'Lubrication', slot: 'oilSender', im: 0, mo: 0 });
 
   // ---------- Cooling ----------
   add({ key: 'coolant', name: 'Coolant', system: 'Cooling', slot: 'radiator', im: 50000, mo: 60 });
@@ -61,10 +67,12 @@ export function buildPartList(o) {
   add({ key: 'hoses', name: 'Radiator & heater hoses', system: 'Cooling', slot: 'hoses', im: 60000, mo: 60 });
   add({ key: 'thermostat', name: 'Thermostat', system: 'Cooling', slot: 'thermostat', im: 100000, mo: 120 });
   add({ key: 'water_pump', name: 'Water pump', system: 'Cooling', slot: 'waterPump', im: 100000, mo: 120 });
-  add({ key: 'fan', name: 'Cooling fan', system: 'Cooling', slot: 'radiator', im: 0, mo: 0 });
-  add({ key: 'rad_cap', name: 'Radiator / reservoir cap', system: 'Cooling', slot: 'radiator', im: 0, mo: 0 });
-  add({ key: 'heater_core', name: 'Heater core & control valve', system: 'Cooling', slot: 'interior', im: 0, mo: 0 });
-  add({ key: 'ac_system', name: 'A/C compressor, condenser & lines', system: 'Cooling', slot: 'radiator', im: 0, mo: 0 });
+  add({ key: 'fan', name: 'Cooling fan', system: 'Cooling', slot: 'coolingFan', im: 0, mo: 0 });
+  add({ key: 'rad_cap', name: 'Radiator / reservoir cap', system: 'Cooling', slot: 'radCap', im: 0, mo: 0 });
+  add({ key: 'heater_core', name: 'Heater core & control valve', system: 'Cooling', slot: 'heaterCore', im: 0, mo: 0 });
+  add({ key: 'ac_system', name: 'A/C compressor, condenser & lines', system: 'Cooling', slot: 'acCompressor', also: ['acCondenser'], im: 0, mo: 0 });
+  add({ key: 'coolant_reservoir', name: 'Coolant reservoir & hoses', system: 'Cooling', slot: 'coolantReservoir', im: 0, mo: 0 });
+  add({ key: 'ect_sensor', name: 'Coolant temperature sensor (ECT)', system: 'Cooling', slot: 'ectSensor', im: 0, mo: 0 });
 
   // ---------- Accessory drive ----------
   add({ key: 'belt', name: 'Serpentine belt', system: 'Engine', slot: 'belt', im: 60000, mo: 60 });
@@ -80,11 +88,16 @@ export function buildPartList(o) {
   add({ key: 'fuel_pump', name: 'Fuel pump', system: 'Fuel', slot: 'fuelPump', im: 0, mo: 0 });
   add({ key: 'injectors', name: 'Fuel injectors', system: 'Fuel', slot: 'fuelRail', im: 0, mo: 0 });
   add({ key: 'fuel_tank', name: 'Fuel tank & sender', system: 'Fuel', slot: 'fuelTank', im: 0, mo: 0 });
+  add({ key: 'fuel_lines', name: 'Fuel lines & quick-connect fittings', system: 'Fuel', slot: 'fuelLines', im: 0, mo: 0 });
+  if (o.fuelCutoff) add({ key: 'inertia_switch', name: 'Fuel pump inertia switch', system: 'Fuel', slot: 'inertiaSwitch', im: 0, mo: 0,
+    note: 'Cuts the fuel pump after an impact. A hard jolt can trip it: no-start with no fuel pressure, press the reset button.' });
 
   // ---------- Air intake ----------
   add({ key: 'air_filter', name: 'Engine air filter', system: 'Air intake', slot: 'airbox', im: 15000, mo: 24 });
   add({ key: 'maf', name: 'MAF sensor (clean)', system: 'Air intake', slot: 'airbox', im: 30000, mo: 36 });
   add({ key: 'throttle_body', name: 'Throttle body & IAC (clean)', system: 'Air intake', slot: 'throttle', im: 30000, mo: 36 });
+  add({ key: 'tps', name: 'Throttle position sensor', system: 'Air intake', slot: 'tps', im: 0, mo: 0 });
+  add({ key: 'iat_sensor', name: 'Intake air temperature sensor', system: 'Air intake', slot: 'iatSensor', im: 0, mo: 0 });
   if (o.cabinFilter) add({ key: 'cabin_filter', name: 'Cabin air filter', system: 'Air intake', slot: 'cabin', im: 15000, mo: 12 });
 
   // ---------- Electrical ----------
@@ -94,11 +107,16 @@ export function buildPartList(o) {
   add({ key: 'alternator', name: 'Alternator', system: 'Electrical', slot: 'alternator', im: 0, mo: 0,
     measure: { label: 'Charging voltage', unit: 'V', nominal: 14.2, limit: 13.2 } });
   add({ key: 'starter', name: 'Starter', system: 'Electrical', slot: 'starter', im: 0, mo: 0 });
+  add({ key: 'battery_cables', name: 'Battery cables, terminals & grounds', system: 'Electrical', slot: 'batteryCables', im: 0, mo: 0 });
+  add({ key: 'fuse_box', name: 'Fuse & relay box', system: 'Electrical', slot: 'fuseBox', im: 0, mo: 0 });
+  add({ key: 'pcm', name: 'Engine computer (PCM) & connectors', system: 'Electrical', slot: 'pcm', im: 0, mo: 0 });
+  add({ key: 'blower', name: 'Blower motor & resistor', system: 'Electrical', slot: 'blower', im: 0, mo: 0 });
 
   // ---------- Drivetrain ----------
   if (o.trans === 'manual') {
     add({ key: 'clutch', name: 'Clutch disc, pressure plate & throwout bearing', system: 'Drivetrain', slot: 'clutch', im: 0, mo: 0 });
-    add({ key: 'clutch_cable', name: o.clutchHydraulic ? 'Clutch hydraulics' : 'Clutch cable & quadrant', system: 'Drivetrain', slot: 'clutch', im: 0, mo: 0 });
+    add({ key: 'clutch_cable', name: o.clutchHydraulic ? 'Clutch hydraulics' : 'Clutch cable & quadrant', system: 'Drivetrain', slot: 'clutchCable', im: 0, mo: 0 });
+    add({ key: 'shifter', name: 'Shifter & bushings', system: 'Drivetrain', slot: 'shifter', im: 0, mo: 0 });
     add({ key: 'trans_fluid', name: 'Manual transmission fluid', system: 'Drivetrain', slot: 'transmission', im: 60000, mo: 60 });
   } else {
     add({ key: 'trans_fluid', name: 'Automatic transmission fluid & filter', system: 'Drivetrain', slot: 'transmission', im: 30000, mo: 36 });
@@ -145,8 +163,8 @@ export function buildPartList(o) {
       note: 'Set nominal and minimum thickness from the number cast into the rotor.' });
     for (const k of c) add({ key: `caliper_${k}`, name: `Caliper ${CORNER_NAME[k]}`, system: 'Brakes', slot: `brake_${k}`, position: k, im: 0, mo: 0 });
   }
-  add({ key: 'parking_brake', name: 'Parking brake cables & hardware', system: 'Brakes', slot: 'brake_RL', also: ['brake_RR'], im: 0, mo: 0 });
-  add({ key: 'brake_lines', name: 'Brake lines & hoses', system: 'Brakes', slot: 'brakeMaster', im: 0, mo: 0 });
+  add({ key: 'parking_brake', name: 'Parking brake cables & hardware', system: 'Brakes', slot: 'parkingBrake', also: ['brake_RL', 'brake_RR'], im: 0, mo: 0 });
+  add({ key: 'brake_lines', name: 'Brake lines & hoses', system: 'Brakes', slot: 'brakeLines', im: 0, mo: 0 });
 
   // ---------- Tires & wheels ----------
   add({ key: 'rotation', name: 'Tire rotation', system: 'Tires & wheels', slot: 'tires', im: 5000, mo: 6,
@@ -193,6 +211,8 @@ export function buildPartList(o) {
   add({ key: 'steering_rack', name: o.steering === 'box' ? 'Steering gearbox' : 'Steering rack & boots', system: 'Steering', slot: 'steering', im: 0, mo: 0 });
   add({ key: 'ps_fluid', name: 'Power steering fluid', system: 'Steering', slot: 'psReservoir', im: 60000, mo: 60 });
   add({ key: 'ps_pump', name: 'Power steering pump', system: 'Steering', slot: 'psReservoir', im: 0, mo: 0 });
+  add({ key: 'ps_hoses', name: 'Power steering hoses', system: 'Steering', slot: 'psHoses', im: 0, mo: 0 });
+  add({ key: 'steering_shaft', name: 'Steering column & intermediate shaft', system: 'Steering', slot: 'steeringShaft', im: 0, mo: 0 });
   for (const s of ['L', 'R']) {
     add({ key: `tierod_${s}`, name: `Tie rod ends ${s === 'L' ? 'left' : 'right'}`, system: 'Steering', slot: `tierod_${s}`, position: s, im: 30000, mo: 24, note: 'Interval is an inspection.' });
   }
@@ -207,11 +227,13 @@ export function buildPartList(o) {
   }
   add({ key: 'exhaust', name: 'Exhaust pipes, hangers & gaskets', system: 'Exhaust & emissions', slot: 'exhaust', im: 0, mo: 0 });
   add({ key: 'muffler', name: o.dualExhaust ? 'Mufflers' : 'Muffler', system: 'Exhaust & emissions', slot: 'muffler', im: 0, mo: 0 });
-  if (o.egr) add({ key: 'egr', name: 'EGR valve & DPFE sensor', system: 'Exhaust & emissions', slot: 'intake', im: 0, mo: 0 });
-  add({ key: 'evap', name: 'EVAP system & gas cap', system: 'Exhaust & emissions', slot: 'fuelTank', im: 0, mo: 0 });
+  if (o.egr) add({ key: 'egr', name: 'EGR valve & DPFE sensor', system: 'Exhaust & emissions', slot: 'egrValve', im: 0, mo: 0 });
+  add({ key: 'evap', name: 'EVAP system & gas cap', system: 'Exhaust & emissions', slot: 'evapCanister', im: 0, mo: 0 });
 
   // ---------- Body & lights ----------
   add({ key: 'wipers', name: 'Wiper blades', system: 'Body & lights', slot: 'wipers', im: 0, mo: 12 });
+  add({ key: 'wiper_motor', name: 'Wiper motor & linkage', system: 'Body & lights', slot: 'wiperMotor', im: 0, mo: 0 });
+  for (const s of ['L', 'R']) add({ key: `window_reg_${s}`, name: `Window motor & regulator ${s === 'L' ? 'left' : 'right'}`, system: 'Body & lights', slot: `window_${s}`, position: s, im: 0, mo: 0 });
   add({ key: 'headlights', name: 'Headlight bulbs & lenses', system: 'Body & lights', slot: 'headlights', im: 0, mo: 0 });
   add({ key: 'taillights', name: 'Tail, brake & turn lights', system: 'Body & lights', slot: 'taillights', im: 0, mo: 0 });
   add({ key: 'washer', name: 'Washer pump, reservoir & horn', system: 'Body & lights', slot: 'wipers', im: 0, mo: 0 });
@@ -227,7 +249,7 @@ export function buildPartList(o) {
 export const BASE_OPTIONS = {
   bodyType: 'coupe', drivetrain: 'rwd', trans: 'manual', cylinders: 6, layout: 'V', engineMount: 'longitudinal',
   timing: 'chain', plugWires: true, frontSuspension: 'strut', rearSuspension: 'solid', rearBrakes: 'disc',
-  steering: 'rack', cabinFilter: true, spare: true, egr: true, dualExhaust: false, clutchHydraulic: true,
+  steering: 'rack', cabinFilter: true, spare: true, egr: true, dualExhaust: false, clutchHydraulic: true, fuelCutoff: false,
   bank1Side: 'L', cylOrder: 'alternate',
 };
 
@@ -239,7 +261,7 @@ export const PRESETS = [
     options: {
       ...BASE_OPTIONS, bodyType: 'coupe', drivetrain: 'rwd', trans: 'manual', cylinders: 6, layout: 'V', engineMount: 'longitudinal',
       timing: 'chain', plugWires: true, frontSuspension: 'strut', rearSuspension: 'solid', rearBrakes: 'drum', cabinFilter: false,
-      spare: true, egr: true, dualExhaust: true, clutchHydraulic: false,
+      spare: true, egr: true, dualExhaust: true, clutchHydraulic: false, fuelCutoff: true,
       // Ford 3.8: cylinders 1-2-3 on the right (passenger) bank, front to rear; 4-5-6 on the left.
       bank1Side: 'R', cylOrder: 'bank',
     },
@@ -312,6 +334,7 @@ export const OPTION_FIELDS = [
   ['egr', 'EGR valve', [true, false]],
   ['dualExhaust', 'Dual exhaust', [true, false]],
   ['clutchHydraulic', 'Hydraulic clutch', [true, false]],
+  ['fuelCutoff', 'Fuel pump inertia switch', [true, false]],
   ['bank1Side', 'Bank 1 / cylinder 1 side', ['R', 'L']],
   ['cylOrder', 'Cylinder numbering', ['bank', 'alternate']],
 ];
