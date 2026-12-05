@@ -9,6 +9,7 @@ import { renderHealth, renderLog } from './ui/views.js';
 import { renderPart, renderSlot } from './ui/partPanel.js';
 import { renderObd } from './ui/obdView.js';
 import { renderSpecs } from './ui/specsView.js';
+import { renderShop } from './ui/shopView.js';
 import { renderInspect } from './ui/inspectView.js';
 import { renderGarage, openOdometer, openVehicleWizard } from './ui/garageView.js';
 import { esc, fmtMi, $ } from './ui/util.js';
@@ -22,6 +23,7 @@ const TABS = [
   ['log', 'Log', '☰'],
   ['obd', 'OBD', '⚡'],
   ['specs', 'Specs', '⚙'],
+  ['shop', 'Shop', '⚒'],
   ['garage', 'Garage', '⌂'],
 ];
 
@@ -95,6 +97,7 @@ const app = {
       case 'log': return renderLog(this, el);
       case 'obd': return renderObd(this, el);
       case 'specs': return renderSpecs(this, el);
+      case 'shop': return renderShop(this, el);
       case 'garage': return renderGarage(this, el);
       default: return renderHealth(this, el);
     }
