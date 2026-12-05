@@ -32,6 +32,12 @@ db.version(2).stores({
   inspections: '++id, vehicleId, date, status',
 });
 
+// v3: fluid top-ups between services, and fuel fill-ups (MPG, fuel cost)
+db.version(3).stores({
+  topups: '++id, vehicleId, date, fluid',
+  fuel: '++id, vehicleId, date',
+});
+
 // v4 (v3 is taken by the fluid/fuel log): symptom log and known-issue status.
 db.version(4).stores({
   // Symptom notes for the shop: when it happens, how often, linked OBD snapshot.

@@ -1,13 +1,16 @@
 import { db, todayISO, getSetting, setSetting } from './db.js';
-import { buildPartList, PRESETS } from './templates.js';
+import { buildPartList, PRESETS, BASE_OPTIONS } from './templates.js';
 import { partHealth, worstLevel } from './health.js';
 import { buildInspection, buildTests, summarizeRun } from './inspection.js';
 import { buildCatalog, mergeCatalog } from './catalog.js';
 import { VEHICLE_CATALOGS } from './catalogs/index.js';
 import { withSchedule } from './schedule.js';
+import { loadRecords, fluidStatus, FLUIDS } from './records.js';
 
 // Virtual slots light several meshes at once.
 export const VIRTUAL_SLOTS = { tires: ['tire_FL', 'tire_FR', 'tire_RL', 'tire_RR'] };
+// Model spots that were split into separate shapes.
+const RENAMED_SLOTS = { mounts: 'mount_L', o2_1: 'o2up_1', o2_2: 'o2up_2' };
 
 export async function createVehicle({ presetId, name, vehicle = {}, options, odometer, odometerDate }) {
   const preset = PRESETS.find((p) => p.id === presetId) || PRESETS[1];
@@ -76,11 +79,18 @@ export async function loadVehicleState(vehicleId) {
   ]);
   // Apply the maintenance schedule. A stored interval that differs from the
   // template default was edited by the user, so it counts as custom.
-  const defaults = new Map(buildPartList(vehicle.options || {}).map((d) => [d.key, d]));
+  // Options added by newer versions (e.g. which bank holds cylinder 1) come
+  // from the vehicle's preset until the user sets them.
+  const preset = PRESETS.find((x) => x.id === vehicle.presetId);
+  vehicle.options = { ...BASE_OPTIONS, ...(preset?.options || {}), ...(vehicle.options || {}) };
+  const defaults = new Map(buildPartList(vehicle.options).map((d) => [d.key, d]));
   const visible = parts.filter((p) => !p.hidden).map((p) => {
     const d = defaults.get(p.key);
     const custom = p.customInterval ?? (p.custom || (d && ((p.im || 0) !== (d.im || 0) || (p.mo || 0) !== (d.mo || 0))));
-    return withSchedule(vehicle, { ...p, customInterval: !!custom });
+    // Built-in parts always take the current model spot (parts gained their own
+    // shapes over time); custom parts keep theirs, with renamed spots mapped.
+    const place = d && !p.custom ? { slot: d.slot, also: d.also } : { slot: RENAMED_SLOTS[p.slot] || p.slot };
+    return withSchedule(vehicle, { ...p, ...place, customInterval: !!custom });
   });
   const component = new Map();
   for (const c of components) if (!c.removedDate && c.partId != null) component.set(c.partId, c);
@@ -114,6 +124,19 @@ export async function loadVehicleState(vehicleId) {
       markChecked(pid, r.date, r.miles);
     }
   }
+  // Fluid use from top-ups: a high rate puts a computed (not stored) flag on
+  // the parts that usually cause it, so they color on the model.
+  const records = await loadRecords(vehicleId);
+  for (const k of Object.keys(FLUIDS)) {
+    const fs = fluidStatus(k, records.topups, services, parts, vehicle.odometer);
+    if (!fs || (fs.level !== 'red' && fs.level !== 'yellow')) continue;
+    for (const key of FLUIDS[k].parts) {
+      const p = visible.find((x) => x.key === key);
+      if (!p) continue;
+      if (!flagMap.has(p.id)) flagMap.set(p.id, []);
+      flagMap.get(p.id).push({ source: 'fluid', severity: fs.level === 'red' ? 'warn' : 'watch', text: `${FLUIDS[k].label} use ${fs.rate.toFixed(2)} ${FLUIDS[k].unit}/1,000 mi`, computed: true });
+    }
+  }
   const ctx = { odometer: vehicle.odometer, today: todayISO(), lastService, component, flags: flagMap, inspected, checked };
   const health = new Map();
   for (const p of visible) health.set(p.id, partHealth(p, ctx));
@@ -136,7 +159,7 @@ export async function loadVehicleState(vehicleId) {
     const levels = ps.map((p) => health.get(p.id).level);
     slotHealth.set(s, { level: worstLevel(levels), blink: ps.some((p) => health.get(p.id).blink), parts: ps });
   }
-  return { vehicle, parts: visible, allParts: parts, components, services, flags, component, lastService, checked, health, slotHealth, inspections };
+  return { vehicle, parts: visible, allParts: parts, components, services, flags, component, lastService, checked, health, slotHealth, inspections, records };
 }
 
 export async function addFlag({ vehicleId, partId, source = 'user', severity = 'warn', text, code }) {
@@ -238,7 +261,9 @@ async function syncParts(vehicleId) {
   const existing = await db.parts.where({ vehicleId }).toArray();
   const have = new Set(existing.map((p) => p.key));
   const preset = PRESETS.find((p) => p.id === v.presetId);
-  const missing = buildPartList(v.options).filter((d) => !have.has(d.key));
+  // Options added in newer versions come from the preset until the user sets them.
+  const opts = { ...BASE_OPTIONS, ...(preset?.options || {}), ...(v.options || {}) };
+  const missing = buildPartList(opts).filter((d) => !have.has(d.key));
   if (missing.length) await db.parts.bulkAdd(missing.map((d) => ({ ...d, vehicleId, notes: preset?.partNotes?.[d.key] || '' })));
   // Spec sheet updates: rows still marked "verify" (not confirmed by the
   // user) take the preset's newer value; new preset rows are added.
