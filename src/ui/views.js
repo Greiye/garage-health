@@ -9,14 +9,18 @@ import { openRotation } from './rotation.js';
 import { openBaseline } from './baseline.js';
 import { exportServicesCsv } from './csvExport.js';
 import { renderSchedule } from './scheduleView.js';
+import { renderWear } from './wearView.js';
+import { renderSeasonal, seasonalBannerHTML, openChecklist } from './seasonalView.js';
 import { renderFluids, renderFuel, renderCosts, openTopup, openFill } from './recordsView.js';
 import { insights, loadRecords } from '../data/records.js';
 
 // ---------- Health tab: what needs attention, then every system ----------
-const healthSeg = (app) => `<div class="seg wide">${[['parts', 'Parts health'], ['schedule', 'Maintenance schedule']].map(([k, l]) => `<button class="seg-b ${(app.healthView || 'parts') === k ? 'on' : ''}" data-hview="${k}">${l}</button>`).join('')}</div>`;
+const healthSeg = (app) => `<div class="seg wide">${[['parts', 'Health'], ['schedule', 'Schedule'], ['wear', 'Wear forecast'], ['seasonal', 'Seasonal']].map(([k, l]) => `<button class="seg-b ${(app.healthView || 'parts') === k ? 'on' : ''}" data-hview="${k}">${l}</button>`).join('')}</div>`;
 
 export function renderHealth(app, el) {
   if (app.healthView === 'schedule') return renderSchedule(app, el, healthSeg(app));
+  if (app.healthView === 'wear') return renderWear(app, el, healthSeg(app));
+  if (app.healthView === 'seasonal') return renderSeasonal(app, el, healthSeg(app));
   const { st } = app;
   const parts = st.parts;
   const rank = (p) => st.health.get(p.id).frac ?? -1;
@@ -30,6 +34,7 @@ export function renderHealth(app, el) {
     <div class="summary">${['red', 'orange', 'yellow', 'green', 'unknown'].map((l) => `<button class="sum lv-${l} ${filter === l ? 'on' : ''}" data-filter="${l}"><b>${counts[l]}</b><span>${l === 'orange' ? 'Needs inspection or service' : LEVELS[l].label}</span></button>`).join('')}</div>
     <div class="actions"><button class="btn primary" data-act="log">Log service</button><button class="btn" data-act="rotate">Rotate tires</button></div>
     ${filter ? `<section><div class="sec-head"><h3>${LEVELS[filter].label}</h3><button class="btn small" data-filter="">Clear</button></div><ul class="list">${parts.filter((p) => st.health.get(p.id).level === filter).sort((a, b) => rank(b) - rank(a)).map((p) => partRow(app, p)).join('') || '<li class="muted">None</li>'}</ul></section>` : `
+    ${seasonalBannerHTML(app)}
     ${insightsHTML(app)}
     <section><h3>Needs attention</h3>${attention.length ? `<ul class="list">${attention.map((p) => partRow(app, p)).join('')}</ul>` : '<p class="muted small">Nothing overdue or due soon.</p>'}</section>
     ${unknown.length ? `<section class="callout"><b>${unknown.length} parts have no history yet.</b> Open one and use "Done today", "Log service" or "Add details" with the last date and mileage you know. Grey parts on the model are the ones with no data.<div class="row end"><button class="btn small primary" data-act="baseline">Enter known history</button></div></section>` : ''}
@@ -44,6 +49,8 @@ export function renderHealth(app, el) {
   el.onclick = (e) => {
     const hv = e.target.closest('[data-hview]');
     if (hv) { app.healthView = hv.dataset.hview; return renderHealth(app, el); }
+    const ss = e.target.closest('[data-season-start]');
+    if (ss) return openChecklist(app, ss.dataset.seasonStart);
     const f = e.target.closest('[data-filter]');
     if (f) { app.healthFilter = f.dataset.filter === filter ? '' : f.dataset.filter; return renderHealth(app, el); }
     const pr = e.target.closest('[data-part]');

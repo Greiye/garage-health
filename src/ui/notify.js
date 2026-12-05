@@ -7,6 +7,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { getSetting, setSetting } from '../data/db.js';
 import { buildTasks, milesPerMonth } from './scheduleView.js';
+import { CHECKLISTS, nextDate } from '../data/seasonal.js';
 
 const native = () => Capacitor.isNativePlatform();
 const KEY = 'notify';
@@ -42,11 +43,13 @@ export async function checkNotifications(app, { force = false } = {}) {
   const st = app.st, vid = st.vehicle.id;
   const tasks = buildTasks(st, await milesPerMonth(vid));
   const d = dueSummary(st, tasks, s.soonMiles);
+  const stored = !!st.vehicle.storage;
   const names = (list) => [...new Set(list.map((t) => t.part.name))];
   // Immediate summary when the set of due items changed since the last one.
   const sig = JSON.stringify([names(d.overdue), names(d.inspect), names(d.soon)]);
   const last = await getSetting(`notifySig:${vid}`, '');
-  if (force || (sig !== last && (d.overdue.length || d.soon.length || d.inspect.length))) {
+  // In storage: no overdue summary (the car isn't being driven), unless asked.
+  if (force || (!stored && sig !== last && (d.overdue.length || d.soon.length || d.inspect.length))) {
     const parts = [];
     if (d.overdue.length) parts.push(`Overdue: ${names(d.overdue).slice(0, 4).join(', ')}${d.overdue.length > 4 ? ` +${d.overdue.length - 4}` : ''}`);
     if (d.soon.length) parts.push(`Due soon: ${names(d.soon).slice(0, 4).join(', ')}${d.soon.length > 4 ? ` +${d.soon.length - 4}` : ''}`);
@@ -59,15 +62,32 @@ export async function checkNotifications(app, { force = false } = {}) {
     const pending = (await LocalNotifications.getPending()).notifications.filter((n) => n.id >= idFor(vid, 0) && n.id < idFor(vid, 200));
     if (pending.length) await LocalNotifications.cancel({ notifications: pending.map((n) => ({ id: n.id })) });
     const now = Date.now();
-    const future = tasks.filter((t) => t.kind !== 'life' && t.when && t.when.getTime() > now && t.status !== 'overdue').slice(0, 60);
+    const future = tasks.filter((t) => t.kind !== 'life' && t.when && t.when.getTime() > now && t.status !== 'overdue' && !(stored && t.dueDate == null)).slice(0, 60);
     const notifications = future.map((t, i) => {
       const at = new Date(t.when); at.setHours(s.hour, 0, 0, 0);
       return { id: idFor(vid, i), title: `${st.vehicle.name}: ${t.part.name}`, body: t.kind === 'inspect' ? `Inspection due${t.what ? `: ${t.what}` : ''}` : 'Service due', schedule: { at, allowWhileIdle: true }, extra: { partId: t.part.id } };
     }).filter((n) => n.schedule.at.getTime() > now);
+    notifications.push(...seasonalNotifications(st, s.hour, now));
     if (notifications.length) await LocalNotifications.schedule({ notifications });
     return { ...d, scheduled: notifications.length };
   }
   return { ...d, scheduled: 0 };
+}
+
+// Seasonal prep reminders (ids n=190/191) and the storage battery/tire check (192).
+function seasonalNotifications(st, hour, now) {
+  const vid = st.vehicle.id, sea = st.seasonal;
+  const out = [];
+  const at = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setHours(hour, 0, 0, 0); return d; };
+  if (sea?.prefs.enabled && !st.vehicle.storage) {
+    ['winter', 'summer'].forEach((k, i) => out.push({ id: idFor(vid, 190 + i), title: `${st.vehicle.name}: ${CHECKLISTS[k].label}`, body: `${CHECKLISTS[k].when}. ${CHECKLISTS[k].items.length} checks.`, schedule: { at: at(nextDate(sea.prefs[k])), allowWhileIdle: true }, extra: { tab: 'seasonal' } }));
+  }
+  if (st.vehicle.storage) {
+    const days = sea?.prefs.storageCheckDays || 30;
+    const d = new Date(new Date((st.vehicle.storage.lastCheck || st.vehicle.storage.since) + 'T12:00:00').getTime() + days * 864e5).toISOString().slice(0, 10);
+    out.push({ id: idFor(vid, 192), title: `${st.vehicle.name}: storage check`, body: 'Check the battery tender and tire pressure, look for rodents.', schedule: { at: at(d), allowWhileIdle: true }, extra: { tab: 'seasonal' } });
+  }
+  return out.filter((n) => n.schedule.at.getTime() > now);
 }
 
 // Tapping a notification opens the part (or the Health tab).
@@ -75,6 +95,7 @@ export function initNotificationTaps(app) {
   if (!native()) return;
   LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
     const pid = e.notification?.extra?.partId;
-    if (pid && app.st) app.openPart(pid); else app.showTab?.('health');
+    if (pid && app.st) app.openPart(pid);
+    else { if (e.notification?.extra?.tab === 'seasonal') app.healthView = 'seasonal'; app.showTab?.('health'); }
   }).catch(() => {});
 }

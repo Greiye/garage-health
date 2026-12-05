@@ -3,6 +3,7 @@ import { db, todayISO } from '../data/db.js';
 import { setOdometer } from '../data/repo.js';
 import { FLUIDS, fluidWindows, fluidStatus, rateLevel, mpgSegments, mpgTrend, costSummary, loadRecords } from '../data/records.js';
 import { LEVELS } from '../data/health.js';
+import { partsPricesHTML, runSync } from './pricesView.js';
 import { esc, fmtMi, fmtDate, fmtMoney, modal, num, toast, confirmDialog } from './util.js';
 
 const lvChip = (lv, text) => `<span class="chip lv-${lv}">${esc(text || LEVELS[lv]?.label || '')}</span>`;
@@ -133,5 +134,11 @@ export async function renderCosts(app, el, header) {
       <div class="sum"><b>${c.perMonth != null ? fmtMoney(c.perMonth) : '—'}</b><span>Per month</span></div>
     </div>
     <p class="muted small">${c.tracked ? `Over ${fmtMi(c.tracked)} tracked${c.months >= 1 ? ` and ${c.months.toFixed(0)} months` : ''}: ${fmtMoney(c.service) || '$0.00'} maintenance + ${fmtMoney(c.fuel) || '$0.00'} fuel = <b>${fmtMoney(c.total) || '$0.00'}</b>.` : 'Log services with costs, fill-ups and odometer readings to see cost per mile.'} A job that touched several systems is split evenly between them.</p>
-    <section><h3>Maintenance by system</h3>${c.systems.length ? `<ul class="list compact">${c.systems.map(([sys, v]) => `<li class="row-item"><span class="grow">${esc(sys)}<span class="meter"><i style="width:${(v / maxSys) * 100}%"></i></span></span><b>${fmtMoney(v)}</b><span class="muted small">${c.tracked ? cents(v / c.tracked) + '/mi' : ''}</span></li>`).join('')}</ul>` : '<p class="muted small">No service costs logged yet.</p>'}</section>`;
+    <section><h3>Maintenance by system</h3>${c.systems.length ? `<ul class="list compact">${c.systems.map(([sys, v]) => `<li class="row-item"><span class="grow">${esc(sys)}<span class="meter"><i style="width:${(v / maxSys) * 100}%"></i></span></span><b>${fmtMoney(v)}</b><span class="muted small">${c.tracked ? cents(v / c.tracked) + '/mi' : ''}</span></li>`).join('')}</ul>` : '<p class="muted small">No service costs logged yet.</p>'}</section>
+    ${await partsPricesHTML(app)}`;
+  el.onclick = async (e) => {
+    if (e.target.closest('[data-act="price-sync-all"]')) return runSync(app, app.st.parts);
+    const pr = e.target.closest('[data-part]');
+    if (pr) app.openPart(+pr.dataset.part);
+  };
 }

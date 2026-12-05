@@ -6,6 +6,7 @@ import { buildCatalog, mergeCatalog } from './catalog.js';
 import { VEHICLE_CATALOGS } from './catalogs/index.js';
 import { withSchedule } from './schedule.js';
 import { loadRecords, fluidStatus, FLUIDS } from './records.js';
+import { loadSeasonal } from './seasonal.js';
 
 // Virtual slots light several meshes at once.
 export const VIRTUAL_SLOTS = { tires: ['tire_FL', 'tire_FR', 'tire_RL', 'tire_RR'] };
@@ -159,7 +160,8 @@ export async function loadVehicleState(vehicleId) {
     const levels = ps.map((p) => health.get(p.id).level);
     slotHealth.set(s, { level: worstLevel(levels), blink: ps.some((p) => health.get(p.id).blink), parts: ps });
   }
-  return { vehicle, parts: visible, allParts: parts, components, services, flags, component, lastService, checked, health, slotHealth, inspections, records };
+  const seasonal = await loadSeasonal(vehicleId);
+  return { vehicle, parts: visible, allParts: parts, components, services, flags, component, lastService, checked, health, slotHealth, inspections, records, seasonal };
 }
 
 export async function addFlag({ vehicleId, partId, source = 'user', severity = 'warn', text, code }) {
