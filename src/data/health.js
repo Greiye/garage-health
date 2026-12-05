@@ -22,7 +22,7 @@ export const FLAG_SEVERITY = {
   critical: { label: 'Critical', frac: 1.2 },
 };
 
-export const SOURCE_LABEL = { user: 'Symptom', inspection: 'Inspection', obd: 'OBD', dtc: 'DTC' };
+export const SOURCE_LABEL = { user: 'Symptom', inspection: 'Inspection', obd: 'OBD', dtc: 'DTC', fluid: 'Top-ups' };
 
 export function levelFor(frac) {
   if (frac == null || Number.isNaN(frac)) return 'unknown';
