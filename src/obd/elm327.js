@@ -1,6 +1,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { PIDS } from './pids.js';
-import { parseDtcResponse } from './dtc.js';
+import { parseDtcResponse, decodeDtc } from './dtc.js';
+
+// PIDs read from the freeze frame (load, coolant, trims, MAP, rpm, speed, timing, IAT, MAF, throttle).
+export const FF_PIDS = ['04', '05', '06', '07', '08', '09', '0B', '0C', '0D', '0E', '0F', '10', '11'];
 
 // Native Bluetooth Classic bridge: android/app/src/main/java/com/mike/garagehealth/ObdSerialPlugin.java
 const ObdSerial = registerPlugin('ObdSerial');
@@ -213,6 +216,9 @@ export class DemoTransport {
     if (c === '03') return '43 ' + this.dtcs.map((d) => d.slice(1).match(/../g).join(' ')).join(' ') + ' 00 00';
     if (c === '07') return 'NO DATA';
     if (c === '04') { this.dtcs = []; return '44'; }
+    // Mode 02 freeze frame (frame 00): the DTC that stored it, then PIDs as captured.
+    if (c === '020200') return this.dtcs.length ? `42 02 00 ${this.dtcs[0].slice(1).match(/../g).join(' ')}` : '42 02 00 00 00';
+    if (/^02[0-9A-F]{2}00$/.test(c)) { if (!this.dtcs.length) return 'NO DATA'; const r = await this.reply('01' + c.slice(2, 4)); return r.startsWith('41') ? r.replace(/^41 (..)/, '42 $1 00') : r; }
     const rpm = 760 + Math.max(0, Math.sin(t / 6)) * 2200 + Math.random() * 30;
     const warm = Math.min(1, t / 60);
     const map = {
@@ -313,6 +319,32 @@ export class Elm327 {
     const stored = parseDtcResponse(await this.cmd('03', 8000), '43', this.isCan);
     const pending = parseDtcResponse(await this.cmd('07', 8000).catch(() => ''), '47', this.isCan);
     return { stored, pending: pending.filter((c) => !stored.includes(c)) };
+  }
+  // Mode 02 freeze frame 00: the conditions the PCM saved when it stored a code.
+  // Returns { code, values: { channel: value } } or null when nothing is stored.
+  async readFreezeFrame(pids = FF_PIDS) {
+    const r = await this.cmd('020200', 5000).catch(() => '');
+    const b = this.frameBytes(r, '02');
+    if (!b || b.length < 2 || (b[0] === 0 && b[1] === 0)) return null;
+    const code = decodeDtc(b.slice(0, 2).map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase());
+    const values = {};
+    for (const pid of pids) {
+      if (this.supported.size && !this.supported.has(pid)) continue;
+      const def = PIDS[pid];
+      const fb = this.frameBytes(await this.cmd(`02${pid}00`, 3000).catch(() => ''), pid);
+      if (fb && fb.length >= def.bytes) values[def.ch] = def.f(fb);
+    }
+    return { code, values, at: new Date().toISOString() };
+  }
+  // Data bytes following "42 PID 00" (mode 02 reply, frame 00).
+  frameBytes(resp, pid) {
+    for (const line of resp.split(/[\r\n]+/)) {
+      const h = line.replace(/\s/g, '').toUpperCase();
+      const i = h.indexOf('42' + pid + '00');
+      if (i === -1) continue;
+      return h.slice(i + 6).match(/../g)?.map((x) => parseInt(x, 16)) || [];
+    }
+    return null;
   }
   async clearDtcs() {
     const r = await this.cmd('04', 8000);
