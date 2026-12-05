@@ -1,6 +1,8 @@
 import { getCustomModel, saveCustomModel, removeCustomModel, placeholderFor } from '../scene/customModel.js';
 import { syncCardHTML, onSyncClick, openSyncSetup } from './syncView.js';
-import { db, setSetting, getSetting, exportBackup, importBackup, todayISO } from '../data/db.js';
+import { db, setSetting, getSetting, exportBackup, importBackupData, todayISO } from '../data/db.js';
+import { encryptBackup, decryptBackup, isEncrypted } from '../data/backupCrypto.js';
+import { widgetPreviewHTML } from './widget.js';
 import { warrantyStatus, warrantyText } from '../data/records.js';
 import { decodeVin, VIN_RE } from '../data/nhtsa.js';
 import { getNotifySettings, setNotifySettings, requestPermission, checkNotifications } from './notify.js';
@@ -20,6 +22,8 @@ export async function renderGarage(app, el) {
   const keepOn = await getKeepScreenOn();
   const ns = await getNotifySettings();
   const obdOdo = await getSetting('obdOdometer', true);
+  const backupPass = await getSetting('backupPass', null);
+  const lastBackup = await getSetting('lastBackup', null);
   const warranties = app.st.parts.map((p) => ({ p, c: app.st.component.get(p.id) })).map((x) => ({ ...x, w: warrantyStatus(x.c, v.odometer) })).filter((x) => x.w);
   const activeW = warranties.filter((x) => x.w.active !== false);
   el.innerHTML = `
@@ -63,9 +67,14 @@ export async function renderGarage(app, el) {
   </section>
 
   ${syncCard}
-  <section class="card"><h3>Backup</h3>
-    <p class="muted small">Everything is stored on this device. Export a full backup (including photos and receipts) to move it or keep it safe.</p>
-    <div class="actions"><button class="btn" data-act="export">Export backup</button><label class="btn file-btn">Restore backup<input type="file" accept="application/json,.json" data-import hidden></label></div>
+  <section class="card"><div class="sec-head"><h3>Backup</h3><span class="muted small">${lastBackup ? `last ${fmtDate(lastBackup.slice(0, 10))}` : 'never on this device'}</span></div>
+    <p class="muted small">A full backup of every vehicle, including photos and receipts, in one file you keep (Drive, USB, email). Separate from GitHub sync. Encrypted backups need the passphrase to restore; if you lose it, the file can't be opened.</p>
+    <div class="actions"><button class="btn primary" data-act="export-enc">${backupPass ? 'Encrypted backup (one tap)' : 'Encrypted backup'}</button><label class="btn file-btn">Restore backup<input type="file" accept="application/json,.json,.ghbk" data-import hidden></label><button class="btn small" data-act="export">Plain backup (not encrypted)</button></div>
+    ${backupPass ? '<div class="row-item small"><span class="grow muted">Passphrase saved on this device for one-tap backups.</span><button class="btn small" data-act="forget-pass">Forget it</button></div>' : ''}
+  </section>
+  <section class="card"><h3>Home screen widget</h3>
+    <p class="muted small">${window.Capacitor?.isNativePlatform?.() ? 'Long-press the home screen, tap Widgets, find Garage Health and drag it out.' : 'In the Android app: long-press the home screen, Widgets, Garage Health.'} It shows the next service due and active warnings, and updates whenever the app opens or you log something.</p>
+    ${widgetPreviewHTML(app)}
   </section>
   <section class="card"><h3>Export CSV</h3>
     <p class="muted small">Spreadsheets for Excel or Google Sheets. OBD sessions and inspections export from their own screens.</p>
@@ -98,7 +107,12 @@ export async function renderGarage(app, el) {
     if (a === 'notify-test') { const r = await checkNotifications(app, { force: true }); toast(r ? `Sent. ${r.scheduled ? `${r.scheduled} reminders scheduled.` : ''}` : 'Notifications are off'); }
     if (a === 'model-reset') { await removeCustomModel(v.id); app.viewer.setVehicle(v.options, v.bodyColor, v); toast('Built-in model'); return renderGarage(app, el); }
     if (a === 'custom') openCustomPart(app);
-    if (a === 'export') { download(await exportBackup(), `garage-health-backup-${todayISO()}.json`); toast('Backup exported'); }
+    if (a === 'export') { download(await exportBackup(), `garage-health-backup-${todayISO()}.json`); await setSetting('lastBackup', new Date().toISOString()); toast('Backup exported'); }
+    if (a === 'export-enc') {
+      if (backupPass) { await exportEncrypted(backupPass); return renderGarage(app, el); }
+      return openEncryptedExport(() => renderGarage(app, el));
+    }
+    if (a === 'forget-pass') { await setSetting('backupPass', null); toast('Passphrase forgotten'); return renderGarage(app, el); }
     if (a === 'delete') {
       if (!(await confirmDialog(`Delete ${v.name} and all of its history, photos and receipts? Export a backup first if unsure.`, 'Delete vehicle'))) return;
       for (const t2 of ['parts', 'components', 'services', 'attachments', 'flags', 'obdSessions', 'dtcs', 'odometer', 'topups', 'fuel']) await db[t2].where({ vehicleId: v.id }).delete();
@@ -122,9 +136,49 @@ export async function renderGarage(app, el) {
   };
   el.querySelector('[data-import]').onchange = async (e) => {
     const f = e.target.files[0];
-    if (!f || !(await confirmDialog('Restoring replaces everything on this device with the backup. Continue?', 'Restore'))) return;
-    try { await importBackup(f); toast('Backup restored'); location.reload(); } catch (err) { toast(err.message, 6000); }
+    e.target.value = '';
+    if (!f) return;
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { return toast('Not a Garage Health backup file', 5000); }
+    const restore = async (plain) => {
+      if (!(await confirmDialog(`Restoring replaces everything on this device with the backup${plain.exportedAt ? ` from ${fmtDate(plain.exportedAt.slice(0, 10))}` : ''}. Continue?`, 'Restore'))) return;
+      try { await importBackupData(plain); toast('Backup restored'); location.reload(); } catch (err) { toast(err.message, 6000); }
+    };
+    if (!isEncrypted(data)) return restore(data);
+    modal('Encrypted backup', `<form class="form"><p class="muted small">Backup made ${esc(fmtDate(data.createdAt?.slice(0, 10)))}. Enter its passphrase.</p>
+      <label>Passphrase<input type="password" name="pass" autocomplete="current-password" required></label>
+      <div class="row end"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Unlock</button></div></form>`, {
+      onSubmit: async (fd) => {
+        const plain = await decryptBackup(data, fd.get('pass'));
+        setTimeout(() => restore(plain), 0);
+      },
+    });
   };
+}
+
+async function exportEncrypted(pass) {
+  toast('Encrypting backup…');
+  const blob = await encryptBackup(await exportBackup(), pass);
+  await download(blob, `garage-health-${todayISO()}.ghbk`);
+  await setSetting('lastBackup', new Date().toISOString());
+  toast(`Encrypted backup saved (${(blob.size / 1048576).toFixed(1)} MB)`);
+}
+
+function openEncryptedExport(after) {
+  modal('Encrypted backup', `<form class="form">
+    <p class="muted small">Pick a passphrase you won't forget. Nobody (including GitHub or Google) can open the file without it, and it can't be recovered.</p>
+    <label>Passphrase (8+ characters)<input type="password" name="pass" minlength="8" autocomplete="new-password" required></label>
+    <label>Repeat it<input type="password" name="pass2" minlength="8" autocomplete="new-password" required></label>
+    <label class="row-item"><input type="checkbox" name="remember"><span class="grow">Remember on this device for one-tap backups<div class="muted small">Stored only on this phone/PC, never synced or put in backups.</div></span></label>
+    <div class="row end"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Encrypt and save</button></div></form>`, {
+    onSubmit: async (fd) => {
+      const pass = fd.get('pass');
+      if (pass !== fd.get('pass2')) { toast("Passphrases don't match"); return false; }
+      if (fd.get('remember')) await setSetting('backupPass', pass);
+      await exportEncrypted(pass);
+      after?.();
+    },
+  });
 }
 
 export function openOdometer(app) {

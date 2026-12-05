@@ -10,6 +10,8 @@ import { pnHTML } from './catalogView.js';
 import { mountLocation, locationSection } from './locationView.js';
 import { warrantyStatus, warrantyText } from '../data/records.js';
 import { partModelSection, mountPartModel } from './partModelView.js';
+import { wearSectionHTML, openWearLife } from './wearView.js';
+import { priceSectionHTML, onPriceClick } from './pricesView.js';
 
 export const chip = (level, extra = '', label) => `<span class="chip lv-${level}">${esc(label || LEVELS[level].label)}${extra}</span>`;
 export const dot = (level, blink) => `<span class="dot lv-${level} ${blink ? 'blink' : ''}"></span>`;
@@ -51,6 +53,8 @@ export async function renderPart(app, el, partId) {
 
   const usedMiles = comp?.installMiles != null && odo != null ? odo - comp.installMiles : null;
   const ageYears = comp?.mfgDate ? monthsBetween(comp.mfgDate, todayISO()) / 12 : null;
+  const wearHTML = await wearSectionHTML(app, p);
+  const priceHTML = await priceSectionHTML(app, p);
 
   el.innerHTML = `
   <div class="panel-head"><button class="icon-btn" data-back aria-label="Back">←</button>
@@ -98,6 +102,8 @@ export async function renderPart(app, el, partId) {
   ${ms ? `<section><div class="sec-head"><h3>${esc(ms.label)}</h3><span class="muted small">${ms.nominal != null ? `new ${ms.nominal} · limit ${ms.limit} ${esc(ms.unit)}` : 'Set limits in Intervals & limits'}</span></div>
     ${meas.length ? `${sparkline(meas.slice().reverse(), ms)}<table class="tbl"><tr><th>Date</th><th>Miles</th><th>${esc(ms.unit)}</th><th>Note</th></tr>${meas.map((m) => `<tr><td>${fmtDate(m.date)}</td><td>${fmtMi(m.miles)}</td><td><b>${m.value}</b></td><td>${esc(m.note || '')}</td></tr>`).join('')}</table>` : '<p class="muted small">No measurements yet.</p>'}
   </section>` : ''}
+  ${wearHTML}
+  ${priceHTML}
 
   <section><div class="sec-head"><h3>Intervals & limits</h3><button class="btn small" data-act="settings">Edit</button></div>
     <dl class="kv">
@@ -123,7 +129,9 @@ export async function renderPart(app, el, partId) {
   try { mountPartModel(el.querySelector('[data-pm-host]'), p, h.level); } catch (err) { console.error(err); }
   el.querySelector('[data-back]').onclick = () => app.showTab('health');
   el.onclick = async (e) => {
+    if (await onPriceClick(app, p, e)) return;
     const a = e.target.closest('[data-act]')?.dataset.act;
+    if (a === 'wearlife') return openWearLife(app, p);
     const rs = e.target.closest('[data-resolve]');
     const sv = e.target.closest('[data-service]');
     const at = e.target.closest('[data-att]');

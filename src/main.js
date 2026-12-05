@@ -16,6 +16,7 @@ import { esc, fmtMi, $ } from './ui/util.js';
 import { initSync } from './ui/syncView.js';
 import { checkNotifications, initNotificationTaps } from './ui/notify.js';
 import { initPartSearch } from './ui/partSearch.js';
+import { pushWidget } from './ui/widget.js';
 
 const TABS = [
   ['health', 'Health', '◉'],
@@ -41,6 +42,7 @@ const app = {
     this.renderHeader();
     this.showTab('health');
     checkNotifications(this).catch((e) => console.warn('notify', e));
+    pushWidget(this).catch((e) => console.warn('widget', e));
   },
 
   async refresh({ keepPanel = false } = {}) {
@@ -52,6 +54,7 @@ const app = {
     }
     this.viewer.applyHealth(this.st.slotHealth);
     this.renderHeader();
+    pushWidget(this).catch((e) => console.warn('widget', e));
     // Don't redraw the OBD tab on every live alert, it updates itself.
     if (keepPanel && this.tab === 'obd') return;
     this.renderPanel();

@@ -402,3 +402,34 @@ section.pmodel { margin-top: .6rem; }
 .pm-view { position: relative; height: 220px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #26303a 0%, var(--bg) 75%); }
 .pm-view canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .pm-cap { position: absolute; left: .6rem; bottom: .45rem; font-size: .72rem; color: var(--muted); pointer-events: none; }
+
+/* Wear forecast */
+.wear-row .row.between b { font-size: .82rem; text-align: right; }
+.meter.wear-m.lv-green i { background: var(--green); } .meter.wear-m.lv-yellow i { background: var(--yellow); }
+.meter.wear-m.lv-orange i { background: var(--orange); } .meter.wear-m.lv-red i { background: var(--red); }
+.wconf { font-size: .7rem; } .wconf.c-green { color: var(--green); } .wconf.c-yellow { color: var(--yellow); }
+section.wear, section.prices { margin-top: .6rem; }
+
+/* Prices */
+.price-src { gap: .35rem; }
+.price-src a.btn { text-decoration: none; }
+.cpm { margin-top: .4rem; font-size: .9rem; }
+
+/* Seasonal and storage */
+.card.season.due { border-color: var(--orange); }
+.card.storage.on { border-color: var(--yellow); }
+.storage-banner { background: color-mix(in srgb, var(--yellow) 10%, var(--card)); border-color: color-mix(in srgb, var(--yellow) 45%, var(--line)); }
+.season-banner { background: color-mix(in srgb, var(--orange) 10%, var(--card)); border-color: color-mix(in srgb, var(--orange) 45%, var(--line)); }
+.check-items li label { align-items: flex-start; }
+.check-items input[type=checkbox] { margin-top: .2rem; width: 1.15rem; height: 1.15rem; flex: none; }
+
+/* Home screen widget preview (mirrors res/layout/widget_garage.xml) */
+.widget-preview { width: 300px; max-width: 100%; background: rgba(15, 20, 27, .92); border: 1px solid #334155; border-radius: 16px; padding: 12px; color: #e5e7eb; font-family: Roboto, system-ui, sans-serif; margin: .4rem 0 .3rem; }
+.wp-top { display: flex; justify-content: space-between; gap: .5rem; font-size: 14px; }
+.wp-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-odo { font-family: ui-monospace, monospace; color: #fbbf24; font-size: 12px; }
+.wp-lbl { margin-top: 6px; font-size: 10px; letter-spacing: .08em; color: #94a3b8; }
+.wp-next { font-size: 14px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-when, .wp-warn { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-upd { text-align: right; font-size: 9px; color: #64748b; margin-top: 2px; }
+.form .check-items label.row-item, .form.checklist > label.row-item { display: flex; flex-direction: row; align-items: flex-start; gap: .6rem; }

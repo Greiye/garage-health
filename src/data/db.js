@@ -46,6 +46,11 @@ db.version(4).stores({
   issues: '++id, vehicleId, key',
 });
 
+// v5: part prices (manual entries and "Price sync" results).
+db.version(5).stores({
+  prices: '++id, vehicleId, partId, sourceId, date',
+});
+
 export async function getSetting(key, fallback = null) {
   const row = await db.settings.get(key);
   return row ? row.value : fallback;
@@ -79,10 +84,14 @@ export async function exportBackup() {
 }
 
 // Settings that belong to this device only (sync credentials and state).
-export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'shareToken'];
+export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'shareToken', 'backupPass', 'lastBackup'];
 
 export async function importBackup(file) {
-  const data = JSON.parse(await file.text());
+  return importBackupData(JSON.parse(await file.text()));
+}
+
+// data: a parsed plain backup (decrypt encrypted ones first, see backupCrypto.js).
+export async function importBackupData(data) {
   if (data.app !== 'garage-health') throw new Error('Not a Garage Health backup file');
   const keep = (await db.settings.toArray()).filter((r) => LOCAL_ONLY_SETTINGS.includes(r.key));
   await db.transaction('rw', db.tables, async () => {
