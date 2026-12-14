@@ -34,7 +34,7 @@ npm run dev        # http://localhost:5173 (also reachable from your phone on th
 
 ## PC app (GitHub Pages)
 
-`.github/workflows/pages.yml` publishes the web build on every push to `main` at
+The CI/CD pipeline (below) publishes the web build on every push to `main` at
 **https://greiye.github.io/garage-health/**. Open it in Chrome or Edge and click the install icon in the address bar to run it as a desktop app (it works offline too).
 
 One-time setup: go to repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
@@ -54,6 +54,61 @@ Records, photos and receipts sync through a **separate private repo** that you o
 
 The app syncs when it opens, when you return to it, and about 15 seconds after a change. The header icon shows the state, and tapping it syncs right away. If both devices changed records before syncing, you choose which copy to keep. The other copy is saved under `garage/conflicts/`, and Git history keeps every version. The token stays on the device and is never included in backups or synced data.
 
+## CI/CD pipeline
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`:
+
+```
+unit tests ─→ build web ─┬→ staging ─→ production (GitHub Pages)   [main only]
+terraform fmt/validate ──┘
+unit tests ─→ Android debug APK                                    [main only]
+```
+
+| Stage | What it does | Fails the run when |
+|---|---|---|
+| **Unit tests** | `npm run test:coverage` (Vitest, 52 tests): OBD-II PID and trouble-code decoding, sensor spike filter, health scoring, wear and MPG math, warranty, CSV import, share-link encryption, vehicle templates and the inspection checklist. | A test fails, or coverage of the logic modules drops under 85% lines / 65% branches. |
+| **Build web** | Stamps the commit SHA into `version.txt` and runs `vite build` once. The `web-dist` artifact is what production ships. | The build breaks. |
+| **Infra** | `terraform fmt -check`, `init` and `validate` on both modules in `infra/`. Runs `plan` for `infra/github` only if a `TF_GITHUB_TOKEN` secret exists. | Terraform is badly formatted or invalid. |
+| **Staging** | Builds the `Dockerfile` (which runs the tests again inside the image), then `terraform plan` + `apply` of `infra/staging` starts it as a container on the runner. `deploy/smoke.sh` checks the pages load and that `version.txt` matches the commit. `terraform destroy` always runs afterwards. | The image doesn't build, the container doesn't come up, or a smoke check fails. |
+| **Production** | Only on `main`, only after staging passes. Deploys the same `web-dist` artifact to GitHub Pages, smoke-tests the live URL until it serves this commit, then pushes a `prod-YYYYMMDD-HHMMSS-<sha>` tag. | The deploy or the live smoke test fails. |
+
+Production is never built separately from what was tested: one artifact moves through the stages.
+
+### Rollback
+
+Every production deploy leaves a `prod-*` tag. To go back:
+
+1. **Actions → Rollback production → Run workflow**.
+2. Enter the `prod-*` tag (or any commit SHA) to restore.
+
+It rebuilds that commit, redeploys it to Pages and smoke-tests that the live site reports that SHA. A plain `git revert` on `main` also works; it goes through the full pipeline.
+
+### Infrastructure as code (`infra/`)
+
+- **`infra/staging`**: Docker provider. Runs the image as `garage-health-<environment>` with a health check. CI targets the runner's Docker daemon; set `docker_host` (e.g. `ssh://user@homeserver`) to run the same module against any Docker host.
+- **`infra/github`**: GitHub provider. Declares the `staging` and `github-pages` deployment environments and limits production deploys to `main`. CI only validates it. To apply by hand with a fine-grained token (Administration: read/write on this repo):
+  ```bash
+  cd infra/github
+  export GITHUB_TOKEN=...   # never commit it
+  terraform init
+  terraform import github_repository_environment.production garage-health:github-pages
+  terraform plan && terraform apply
+  ```
+
+### Run it locally
+
+```bash
+npm test                                    # unit tests
+docker build -t garage-health:dev .         # tests + build inside the image
+cd infra/staging && terraform init && terraform apply -var image=garage-health:dev
+../../deploy/smoke.sh http://localhost:8080
+terraform destroy -var image=garage-health:dev
+```
+
+### Cost
+
+$0 a month. GitHub Actions minutes are free for public repositories, GitHub Pages hosting is free, and staging is a throwaway container on the CI runner, so there is no cloud account, VM or paid service to keep running. The private `garage-health-data` sync repo is not touched by CI. If staging moved to a hosted VM later, a small instance would be the only new cost, and `infra/staging` already supports a remote Docker host.
+
 ## Android app (needed for the Bluetooth ELM327)
 
 **Option A, Android Studio:**
@@ -63,7 +118,7 @@ npm run cap:sync   # builds the web app and copies it into android/
 npm run cap:open   # opens Android Studio → Run on your Pixel (USB debugging on)
 ```
 
-**Option B, GitHub Actions:** push this folder to a GitHub repo. `.github/workflows/android.yml` builds a debug APK on every push to `main`, and you download it from the run's Artifacts. To install it, allow "Install unknown apps" for your browser or file manager.
+**Option B, GitHub Actions:** push this folder to a GitHub repo. the `Android debug APK` job in `.github/workflows/ci.yml` builds a debug APK on every push to `main` (after the unit tests pass), and you download it from the run's Artifacts. To install it, allow "Install unknown apps" for your browser or file manager.
 
 ### Connecting the adapter
 1. Plug the ELM327 into the OBD port and turn the key to ON.
@@ -89,6 +144,11 @@ src/obd/pids.js         PID decoders + live alert rules
 src/obd/dtc.js          DTC parsing, descriptions, code → part mapping
 src/obd/csvImport.js    OBD Fusion / OBDroid / generic CSV import
 src/ui/*                panels and forms
+test/*.test.js          Vitest unit tests for the logic modules
+Dockerfile, deploy/     container build, nginx config, smoke test script
+infra/staging           Terraform: staging container (Docker provider)
+infra/github            Terraform: GitHub deployment environments
+.github/workflows/      ci.yml (test → build → staging → production, APK) and rollback.yml
 ```
 
 Data stays on the device (IndexedDB). Use **Garage → Export backup** to move it or keep a copy.
