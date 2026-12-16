@@ -1,7 +1,8 @@
 name: CI/CD
 
 # test → build ─┬→ staging (container via Terraform) → production (GitHub Pages)
-# infra checks ─┘
+# infra checks ─┤
+# OBD-II serial integration ─┘
 # test → Android APK
 # Pull requests run everything up to staging. Pushes to main also deploy.
 
@@ -38,6 +39,21 @@ jobs:
           name: coverage
           path: coverage/
           retention-days: 7
+
+  obd-integration:
+    name: OBD-II integration (simulated ELM327 over a pty)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - name: Install socat (virtual serial port pair)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq socat
+      - run: npm ci
+      - name: Protocol tests over /dev/pts
+        env:
+          REQUIRE_SERIAL: "1"
+        run: npm run test:integration
 
   build:
     name: Build web
@@ -84,7 +100,7 @@ jobs:
 
   staging:
     name: Staging (container via Terraform)
-    needs: [build, infra]
+    needs: [build, infra, obd-integration]
     runs-on: ubuntu-latest
     environment: staging
     steps:

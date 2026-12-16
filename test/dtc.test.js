@@ -24,6 +24,10 @@ describe('parseDtcResponse', () => {
     const raw = '43 02 01 71 03 01\r43 01 01 71\r';
     expect(parseDtcResponse(raw, '43', true)).toEqual(['P0171', 'P0301']);
   });
+  it('reassembles ISO-TP multi-frame CAN replies and stops at the count byte', () => {
+    const raw = '00C\r0: 43 05 01 71 01 74\r1: 03 00 04 20 04 42 00\r';
+    expect(parseDtcResponse(raw, '43', true)).toEqual(['P0171', 'P0174', 'P0300', 'P0420', 'P0442']);
+  });
   it('ignores NO DATA / SEARCHING noise and other modes', () => {
     expect(parseDtcResponse('SEARCHING...\rNO DATA\r41 0C 1A F8')).toEqual([]);
   });
