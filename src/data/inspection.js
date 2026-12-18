@@ -97,7 +97,7 @@ export function buildInspection(o) {
   add(s, 'cool_pump', 'Water pump: no weep, no shaft play, no bearing noise', ['water_pump']);
   add(s, 'cool_heat', 'Heater blows hot on both sides; no sweet smell or foggy windshield', ['heater_core']);
   add(s, 'cool_ac', 'A/C blows cold; compressor clutch engages and cycles normally', ['ac_system'], { m: { label: 'Center vent temp', unit: '°F', nominal: 40, limit: 55 } });
-  add(s, 'cool_blower', 'Blower works on every speed and all vent modes switch', ['interior']);
+  add(s, 'cool_blower', 'Blower works on every speed and all vent modes switch', ['interior', 'blower']);
   add(s, 'cool_reservoir', 'Coolant reservoir not cracked; overflow hose connected', ['coolant']);
 
   // ---------- 5. Accessory drive ----------
@@ -160,7 +160,7 @@ export function buildInspection(o) {
   add(s, 'gl_wipers', 'Wiper blades clear cleanly, no streaks; all speeds and park', ['wipers']);
   add(s, 'gl_washer', 'Washers spray on the glass', ['washer']);
   add(s, 'gl_mirrors', 'Mirrors intact and adjust', ['body']);
-  add(s, 'gl_windows', 'Windows go up and down at normal speed', ['body']);
+  add(s, 'gl_windows', 'Windows go up and down at normal speed', ['body', 'window_reg_L', 'window_reg_R']);
   add(s, 'body_doors', 'Doors, hood and trunk open, latch and lock; hood safety catch works', ['body'], { crit: true });
   add(s, 'body_hinges', 'Door hinges: no sag (lift door at the end to check pin wear)', ['body']);
   add(s, 'body_seals', 'Weatherstrips sealed; no water in trunk or footwells', ['body']);
@@ -250,7 +250,7 @@ export function buildInspection(o) {
   add(s, 'st_tr_R', 'Right tie rod ends (inner and outer): no play', ['tierod_R'], { crit: true });
   add(s, 'st_boots', o.steering === 'box' ? 'Steering box: no leaks, mounting bolts tight' : 'Rack boots intact and dry (wet boot = inner seal leak)', ['steering_rack']);
   add(s, 'st_rack_bush', o.steering === 'box' ? 'Pitman arm and idler arm tight' : 'Rack mounting bushings not torn', ['steering_rack']);
-  add(s, 'st_ps_hoses', 'Power steering hoses dry, not rubbing', ['ps_pump', 'steering_rack']);
+  add(s, 'st_ps_hoses', 'Power steering hoses dry, not rubbing', ['ps_pump', 'steering_rack', 'ps_hoses']);
   add(s, 'st_column', 'Steering shaft / column joints: no clunk or binding', ['steering_rack']);
   add(s, 'st_return', 'Wheel returns to center after a turn', ['steering_rack', 'alignment']);
 

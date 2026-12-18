@@ -1,0 +1,181 @@
+name: CI/CD
+
+# test → build ─┬→ staging (container via Terraform) → production (GitHub Pages)
+# infra checks ─┤
+# OBD-II serial integration ─┘
+# test → Android APK
+# Pull requests run everything up to staging. Pushes to main also deploy.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 22
+  IMAGE: garage-health:${{ github.sha }}
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - run: npm ci
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
+
+  obd-integration:
+    name: OBD-II integration (simulated ELM327 over a pty)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - name: Install socat (virtual serial port pair)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq socat
+      - run: npm ci
+      - name: Protocol tests over /dev/pts
+        env:
+          REQUIRE_SERIAL: "1"
+        run: npm run test:integration
+
+  build:
+    name: Build web
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - run: npm ci
+      - name: Stamp version
+        run: echo "${GITHUB_SHA}" > public/version.txt
+      - run: npm run build
+      # Build once; production deploys this exact artifact.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/
+          retention-days: 30
+
+  infra:
+    name: Terraform fmt / validate / plan
+    runs-on: ubuntu-latest
+    env:
+      TF_GITHUB_TOKEN: ${{ secrets.TF_GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_wrapper: false }
+      - run: terraform fmt -check -recursive -diff infra
+      - name: Validate modules
+        run: |
+          for d in infra/*/; do
+            echo "::group::$d"
+            terraform -chdir="$d" init -backend=false -input=false
+            terraform -chdir="$d" validate
+            echo "::endgroup::"
+          done
+      - name: Plan GitHub settings (only when a token secret is set)
+        if: env.TF_GITHUB_TOKEN != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.TF_GITHUB_TOKEN }}
+        run: terraform -chdir=infra/github plan -input=false -lock=false
+
+  staging:
+    name: Staging (container via Terraform)
+    needs: [build, infra, obd-integration]
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (runs tests + build inside)
+        run: docker build --build-arg GIT_SHA="${GITHUB_SHA}" -t "$IMAGE" .
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_wrapper: false }
+      - name: terraform plan
+        working-directory: infra/staging
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -var "image=$IMAGE" -out=staging.tfplan
+      - name: terraform apply
+        working-directory: infra/staging
+        run: terraform apply -input=false -auto-approve staging.tfplan
+      - name: Smoke test staging
+        run: deploy/smoke.sh http://localhost:8080 "${GITHUB_SHA}"
+      - name: Container logs
+        if: failure()
+        run: docker logs garage-health-staging || true
+      - name: terraform destroy
+        if: always()
+        working-directory: infra/staging
+        run: terraform destroy -input=false -auto-approve -var "image=$IMAGE" || true
+
+  production:
+    name: Production (GitHub Pages)
+    needs: staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tag the release for rollback
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: dist }
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Smoke test production
+        run: deploy/smoke.sh "${{ steps.deployment.outputs.page_url }}" "${GITHUB_SHA}"
+      - name: Tag release
+        run: |
+          tag="prod-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "$tag"
+          echo "Deployed $tag" >> "$GITHUB_STEP_SUMMARY"
+
+  android:
+    name: Android debug APK
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm run build && npx cap sync android
+      - name: Assemble debug APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: garage-health-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

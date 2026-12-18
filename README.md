@@ -34,7 +34,7 @@ npm run dev        # http://localhost:5173 (also reachable from your phone on th
 
 ## PC app (GitHub Pages)
 
-`.github/workflows/pages.yml` publishes the web build on every push to `main` at
+The CI/CD pipeline (below) publishes the web build on every push to `main` at
 **https://greiye.github.io/garage-health/**. Open it in Chrome or Edge and click the install icon in the address bar to run it as a desktop app (it works offline too).
 
 One-time setup: go to repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
@@ -54,6 +54,98 @@ Records, photos and receipts sync through a **separate private repo** that you o
 
 The app syncs when it opens, when you return to it, and about 15 seconds after a change. The header icon shows the state, and tapping it syncs right away. If both devices changed records before syncing, you choose which copy to keep. The other copy is saved under `garage/conflicts/`, and Git history keeps every version. The token stays on the device and is never included in backups or synced data.
 
+## CI/CD pipeline
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`:
+
+```
+unit tests ─→ build web ─┬→ staging ─→ production (GitHub Pages)   [main only]
+terraform fmt/validate ──┤
+OBD-II serial tests ─────┘
+unit tests ─→ Android debug APK                                    [main only]
+```
+
+| Stage | What it does | Fails the run when |
+|---|---|---|
+| **Unit tests** | `npm run test:coverage` (Vitest, 86 tests): the ELM327 protocol layer against a simulated adapter, OBD-II PID and trouble-code decoding, sensor spike filter, health scoring, wear and MPG math, warranty, CSV import, share-link encryption, vehicle templates and the inspection checklist. | A test fails, or coverage of the logic modules drops under 85% lines / 65% branches. |
+| **OBD-II integration** | Installs `socat`, then `npm run test:integration`: the same protocol scenarios as the unit run, but over a real pseudo-terminal pair (see [OBD-II protocol layer](#obd-ii-protocol-layer)). | Any protocol scenario fails, or `socat` is missing. |
+| **Build web** | Stamps the commit SHA into `version.txt` and runs `vite build` once. The `web-dist` artifact is what production ships. | The build breaks. |
+| **Infra** | `terraform fmt -check`, `init` and `validate` on both modules in `infra/`. Runs `plan` for `infra/github` only if a `TF_GITHUB_TOKEN` secret exists. | Terraform is badly formatted or invalid. |
+| **Staging** | Builds the `Dockerfile` (which runs the tests again inside the image), then `terraform plan` + `apply` of `infra/staging` starts it as a container on the runner. `deploy/smoke.sh` checks the pages load and that `version.txt` matches the commit. `terraform destroy` always runs afterwards. | The image doesn't build, the container doesn't come up, or a smoke check fails. |
+| **Production** | Only on `main`, only after staging passes. Deploys the same `web-dist` artifact to GitHub Pages, smoke-tests the live URL until it serves this commit, then pushes a `prod-YYYYMMDD-HHMMSS-<sha>` tag. | The deploy or the live smoke test fails. |
+
+Production is never built separately from what was tested: one artifact moves through the stages.
+
+### Rollback
+
+Every production deploy leaves a `prod-*` tag. To go back:
+
+1. **Actions → Rollback production → Run workflow**.
+2. Enter the `prod-*` tag (or any commit SHA) to restore.
+
+It rebuilds that commit, redeploys it to Pages and smoke-tests that the live site reports that SHA. A plain `git revert` on `main` also works; it goes through the full pipeline.
+
+### Infrastructure as code (`infra/`)
+
+- **`infra/staging`**: Docker provider. Runs the image as `garage-health-<environment>` with a health check. CI targets the runner's Docker daemon; set `docker_host` (e.g. `ssh://user@homeserver`) to run the same module against any Docker host.
+- **`infra/github`**: GitHub provider. Declares the `staging` and `github-pages` deployment environments and limits production deploys to `main`. CI only validates it. To apply by hand with a fine-grained token (Administration: read/write on this repo):
+  ```bash
+  cd infra/github
+  export GITHUB_TOKEN=...   # never commit it
+  terraform init
+  terraform import github_repository_environment.production garage-health:github-pages
+  terraform plan && terraform apply
+  ```
+
+### Run it locally
+
+```bash
+npm test                                    # unit tests
+docker build -t garage-health:dev .         # tests + build inside the image
+cd infra/staging && terraform init && terraform apply -var image=garage-health:dev
+../../deploy/smoke.sh http://localhost:8080
+terraform destroy -var image=garage-health:dev
+```
+
+### Cost
+
+$0 a month. GitHub Actions minutes are free for public repositories, GitHub Pages hosting is free, and staging is a throwaway container on the CI runner, so there is no cloud account, VM or paid service to keep running. The private `garage-health-data` sync repo is not touched by CI. If staging moved to a hosted VM later, a small instance would be the only new cost, and `infra/staging` already supports a remote Docker host.
+
+## OBD-II protocol layer
+
+Every adapter link (Bluetooth Classic on Android, Web Serial and BLE on PC) goes through the same stack:
+
+```
+Elm327 (src/obd/elm327.js)       init, Mode 01/02/03/04/07, voltage, one command at a time
+  └─ PromptTransport             CR-terminated command out, bytes in until the ">" prompt, timeout
+       └─ write()                ObdSerial plugin / Web Serial / Web Bluetooth / Node tty
+pids.js · dtc.js                 decode data bytes to °F, mph, %, V and trouble codes
+```
+
+**ELM327 conversation.** The adapter takes one CR-terminated command and answers with zero or more lines, then a `>` prompt. A second command sent before the prompt aborts the first (`STOPPED`), so `Elm327.cmd()` queues every command. `init()` sends `ATZ`, `ATI`, `ATE0` (echo off), `ATL0` (no linefeeds), `ATS1` (spaces), `ATH0` (no headers), `ATAT1` (adaptive timing), `ATSP0` (automatic protocol), then `0100`. The first OBD request makes the adapter search for the bus (`SEARCHING...`); `ATDP`/`ATDPN` report what it found (`A1` = J1850 PWM on the 2001 Mustang, `A6`–`A9` = CAN). The `0100`/`0120`/`0140` bitmaps say which PIDs the PCM supports: bit *n* of the 4 bytes after `41 00` means PID *n*+1, and the last bit says the next range exists.
+
+**Replies the app accepts.** A Mode 01 reply is `41 <pid> <data…>` (Mode 02 freeze frame: `42 <pid> 00 <data…>`). On J1850, Mode 03/07 send one `43`/`47` line per three codes padded with `00 00`. On CAN they carry a count byte, and more than two codes arrive as an ISO-TP multi-frame message (`00C`, then `0: 43 05 …`, `1: …`) that the parser reassembles. `ATRV` must read like `14.1V`.
+
+**What counts as no value.** `NO DATA`, `CAN ERROR`, `BUS ERROR`, a line flagged `<DATA ERROR`, non-hex noise, too few bytes, a reply for a different PID, or two `?` in a row all read as `null`, never as a number. `STOPPED` or one `?` is retried once. A command that gets no prompt in time rejects with `Timeout on <cmd>`; the poller skips that PID and carries on. A late reply to a timed-out command can still land on the next one, which is why every reply is checked against the PID it was asked for.
+
+### Simulated adapter (`sim/elm327/`)
+
+A software ELM327 v1.5 with a simulated vehicle, used by the tests and runnable by hand:
+
+- `simulator.js`: AT command set (`Z`, `WS`, `D`, `I`, `@1`, `E`, `L`, `S`, `H`, `AT`, `SP`/`TP`, `DP`, `DPN`, `PC`, `RV`, common no-op settings, `?` for anything else), auto protocol search, Modes 01, 02, 03, 04 and 07, J1850 and CAN framing (headers and checksums with `ATH1`), and `STOPPED` when interrupted.
+- `profiles.js`: `mustang2001` (J1850 PWM, PIDs up to 0x19, P0171 and P0174 stored) and `can2012` (CAN 11/500, extended PID ranges).
+- Fault injection, per command: `raw` (any reply text), `silent` (no reply), `noprompt`, `late` (reply after a delay), `garble`, `truncate` and `echo` (a clone that ignores `ATE0`).
+- `serial.js`: creates a virtual null-modem cable with `socat pty,raw,echo=0,link=… pty,raw,echo=0,link=…`, attaches the simulator to one end and gives the app's `PromptTransport` the other.
+
+```bash
+npm test                    # includes the protocol scenarios over an in-process loopback
+npm run test:integration    # the same scenarios over a socat pty pair (needs socat)
+npm run sim:obd             # run the simulator; prints a /dev/pts-style path to connect to
+screen <that path> 38400    # then type ATZ, ATSP0, 0100, 010C, 03 …
+```
+
+`npm run sim:obd -- --profile can2012 --latency 40` picks the CAN car and slows replies down; `--port <tty>` attaches to an existing serial device instead of creating a pair.
+
 ## Android app (needed for the Bluetooth ELM327)
 
 **Option A, Android Studio:**
@@ -63,7 +155,7 @@ npm run cap:sync   # builds the web app and copies it into android/
 npm run cap:open   # opens Android Studio → Run on your Pixel (USB debugging on)
 ```
 
-**Option B, GitHub Actions:** push this folder to a GitHub repo. `.github/workflows/android.yml` builds a debug APK on every push to `main`, and you download it from the run's Artifacts. To install it, allow "Install unknown apps" for your browser or file manager.
+**Option B, GitHub Actions:** push this folder to a GitHub repo. the `Android debug APK` job in `.github/workflows/ci.yml` builds a debug APK on every push to `main` (after the unit tests pass), and you download it from the run's Artifacts. To install it, allow "Install unknown apps" for your browser or file manager.
 
 ### Connecting the adapter
 1. Plug the ELM327 into the OBD port and turn the key to ON.
@@ -84,11 +176,20 @@ src/data/health.js      health scoring (interval, age, measurement, flags → co
 src/data/repo.js        vehicles, services, components, rotation, flags (IndexedDB via Dexie)
 src/scene/carModel.js   parametric 3D vehicle, one mesh group per part slot
 src/scene/viewer.js     Three.js viewer: picking, colors, blink, x-ray, explode
-src/obd/elm327.js       ELM327 protocol, Bluetooth Classic transport, demo adapter, poller
+src/obd/elm327.js       ELM327 protocol, Bluetooth/Web Serial/BLE transports, demo adapter, poller
+src/obd/promptTransport.js  shared ">"-prompt framing and timeouts for every transport
 src/obd/pids.js         PID decoders + live alert rules
 src/obd/dtc.js          DTC parsing, descriptions, code → part mapping
 src/obd/csvImport.js    OBD Fusion / OBDroid / generic CSV import
 src/ui/*                panels and forms
+test/*.test.js          Vitest unit tests for the logic modules and the protocol layer (loopback)
+test/integration/       protocol tests over a socat pseudo-terminal pair
+test/support/           shared OBD-II protocol scenarios
+sim/elm327/             simulated ELM327 + vehicle, pty plumbing, CLI
+Dockerfile, deploy/     container build, nginx config, smoke test script
+infra/staging           Terraform: staging container (Docker provider)
+infra/github            Terraform: GitHub deployment environments
+.github/workflows/      ci.yml (test → build → staging → production, APK) and rollback.yml
 ```
 
 Data stays on the device (IndexedDB). Use **Garage → Export backup** to move it or keep a copy.
