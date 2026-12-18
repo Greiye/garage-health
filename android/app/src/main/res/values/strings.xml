@@ -4,4 +4,5 @@
     <string name="title_activity_main">Garage Health</string>
     <string name="package_name">com.mike.garagehealth</string>
     <string name="custom_url_scheme">com.mike.garagehealth</string>
+    <string name="widget_description">Next service due and active warnings</string>
 </resources>

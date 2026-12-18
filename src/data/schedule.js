@@ -38,6 +38,11 @@ export const PM = {
   engine_mount: { i: [30000, 24], l: [100000, 120], what: 'Cracked or collapsed rubber, engine lift under throttle' },
   cam_sensor: { i: [60000, 0], what: 'Connector and wiring' },
   crank_sensor: { i: [60000, 0], what: 'Connector and wiring' },
+  harmonic_balancer: { i: [30000, 24], l: [150000, 0], what: 'Rubber ring not cracked or bulging; outer ring not slipped or wobbling' },
+  knock_sensor: { i: [60000, 0], what: 'Connector and wiring (under the intake on V engines)' },
+  vacuum_hoses: { i: [15000, 12], l: [0, 120], what: 'Cracked, soft or collapsed hoses; hissing at idle; lean fuel trims' },
+  exh_manifold: { i: [15000, 12], what: 'Cracks, ticking at cold start, broken or missing studs' },
+  oil_pressure_sender: { i: [15000, 12], what: 'Oil seeping at the sender; gauge reads normally' },
   // ---- Lubrication ----
   oil: { r: [5000, 6], rs: [3000, 3], src: 'Ford', note: 'Ford: every 5,000 mi (Normal) or 3,000 mi (Severe). The 6 / 3 month limits are general guidance for low-mileage use. Check the dipstick every few fill-ups.' },
   // ---- Cooling ----
@@ -50,6 +55,8 @@ export const PM = {
   rad_cap: { i: [15000, 12], l: [0, 72], what: 'Seal not cracked; pressure test' },
   heater_core: { i: [0, 12], what: 'Heat output, sweet smell or foggy windshield' },
   ac_system: { i: [0, 12], what: 'Vent temperature, compressor engages, no oily spots' },
+  coolant_reservoir: { i: [0, 6], l: [0, 120], what: 'Level between marks; tank not cracked or brittle; hoses tight' },
+  ect_sensor: { i: [30000, 24], what: 'Connector; OBD coolant temp matches the gauge and warms normally' },
   belt: { i: [30000, 24], l: [90000, 96], src: 'Ford', what: 'Cracks, glazing, missing chunks, squeal', note: 'Ford schedules belt inspection only (from 60,000 mi, then every 30,000).' },
   tensioner: { i: [30000, 24], l: [100000, 120], what: 'Arm steady at idle, pulley bearing quiet' },
   // ---- Ignition ----
@@ -65,15 +72,24 @@ export const PM = {
   maf: { r: [30000, 36], what: 'Clean the sensing wire with MAF cleaner' },
   throttle_body: { r: [30000, 36], what: 'Clean the bore and idle air control valve' },
   cabin_filter: { r: [15000, 12], rs: [10000, 12] },
+  tps: { i: [30000, 24], what: 'Smooth TPS reading from closed to wide open (no dropouts)' },
+  iat_sensor: { i: [30000, 24], what: 'Connector; IAT near outside air temperature on a cold start' },
+  fuel_lines: { i: [15000, 12], l: [0, 180], what: 'Rust on steel lines, wet fittings, fuel smell' },
+  inertia_switch: { i: [0, 24], what: 'Button is down (not tripped); connector tight' },
   // ---- Electrical ----
   battery: { i: [0, 12], l: [0, 60], what: 'Load test; terminals clean and tight' },
   alternator: { i: [0, 12], what: 'Charging 13.5–14.7 V, no whine' },
   starter: { i: [0, 12], what: 'Cranks strong, no grinding' },
+  battery_cables: { i: [0, 12], what: 'Corrosion, loose terminals, frayed grounds; voltage drop under cranking' },
+  fuse_box: { i: [0, 24], what: 'Melted or corroded fuses and relays, cover sealed' },
+  pcm: { i: [0, 24], what: 'Connector clean, dry and latched' },
+  blower: { i: [0, 12], what: 'All speeds work, no squeal or rattle' },
   // ---- Drivetrain ----
   clutch: { i: [15000, 12], what: 'Engagement point, slip in high gear under load' },
   clutch_cable: { i: [5000, 6], is: [3000, 3], src: 'Ford', what: 'Lift the clutch pedal by hand to let the self-adjuster ratchet (cable clutch); check engagement height', note: 'Ford: adjust the clutch by lifting the pedal every 5,000 mi (3,000 severe). Not needed with an adjustable aftermarket cable.' },
   trans_fluid: { i: [0, 12], src: 'Ford', what: 'Level at the fill plug, leaks at seals', note: 'Ford doesn\'t schedule a manual transmission fluid change, only a yearly check. Many owners refresh the T-5\'s MERCON ATF every 60,000 mi.' },
   transmission: { i: [30000, 24], what: 'Shift feel, noises, leaks' },
+  shifter: { i: [30000, 24], what: 'Sloppy throw, worn bushings, torn boot' },
   trans_mount: { i: [30000, 24], l: [100000, 120], what: 'Cracked or collapsed rubber' },
   driveshaft: { i: [15000, 12], what: 'U-joint play' },
   rear_diff_fluid: { rs: [60000, 0], i: [15000, 12], src: 'Ford', what: 'Leaks at the pinion and cover', note: 'Ford Normal: don\'t change unless leaking, repaired or the axle was submerged. Severe (towing): 60,000 mi. Traction-Lok needs 4 oz friction modifier.' },
@@ -114,6 +130,8 @@ export const PM = {
   steering_rack: { i: [15000, 12], what: 'Boots, leaks, play at the wheel' },
   ps_fluid: { i: [0, 6], src: 'Ford', what: 'Level and color', note: 'Ford schedules a check twice a year, no change interval.' },
   ps_pump: { i: [15000, 12], what: 'Whine, leaks' },
+  ps_hoses: { i: [15000, 12], l: [0, 120], what: 'Leaks at the crimps, soft or swollen hose, rubbing' },
+  steering_shaft: { i: [30000, 24], what: 'Play or clunk in the intermediate shaft U-joints' },
   tierod: { i: [15000, 12], l: [120000, 0], what: 'Play at inner and outer ends, boots' },
   // ---- Exhaust & emissions ----
   o2_up: { l: [100000, 0], note: 'No factory interval. Older sensors slow down; the OBD diagnosis flags lazy sensors.' },
@@ -124,6 +142,8 @@ export const PM = {
   egr: { i: [30000, 24], what: 'Vacuum hoses and DPFE sensor hoses' },
   evap: { i: [15000, 12], what: 'Gas cap seal, hoses at the canister' },
   // ---- Body & lights (Ford owner checks) ----
+  wiper_motor: { i: [0, 12], what: 'All speeds and park position; linkage bushings not worn' },
+  window_reg: { i: [0, 12], what: 'Window speed even, no grinding or slipping cable' },
   wipers: { r: [0, 12], i: [0, 6], src: 'Ford', what: 'Streaking, torn rubber' },
   headlights: { i: [0, 1], src: 'Ford', what: 'All bulbs work (monthly); aim twice a year' },
   taillights: { i: [0, 1], src: 'Ford', what: 'Brake, turn and tail lights (monthly)' },

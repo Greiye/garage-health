@@ -86,7 +86,7 @@ export function buildCatalog(o) {
   G('g_timing_cover', 'Timing cover gasket set', ['front_cover', 'timing']);
   G('g_water_pump', 'Water pump gasket', ['water_pump']);
   G('g_thermostat', 'Thermostat housing gasket / O-ring', ['thermostat'], { fab: 'Paper gaskets can be cut from coolant-rated gasket sheet if the original was paper.' });
-  G('g_exhaust_man', `Exhaust manifold gaskets${banks > 1 ? ' (2)' : ''}`, ['exhaust'], { qty: banks });
+  G('g_exhaust_man', `Exhaust manifold gaskets${banks > 1 ? ' (2)' : ''}`, ['exhaust', 'exh_manifold', 'exh_manifold_L', 'exh_manifold_R'], { qty: banks });
   G('g_exhaust_flange', 'Exhaust pipe flange gaskets / donuts', ['exhaust', `cat_1`]);
   if (o.egr) G('g_egr', 'EGR valve and EGR tube gaskets', ['egr']);
   if (rwdLike) G('g_diff_cover', 'Differential cover gasket', ['rear_diff', 'rear_diff_fluid'], { fab: 'A bead of RTV is a common substitute on most cover designs.' });
@@ -145,7 +145,7 @@ export function buildCatalog(o) {
   P('p_hoses', 'Upper & lower radiator hoses', ['hoses'], { fab: 'Universal flex hose only as a temporary repair.' });
   P('p_heater_hoses', 'Heater hoses & bypass hose', ['hoses', 'heater_core'], { fab: 'Bulk heater hose of the right ID with new clamps.' });
   P('p_fan', 'Cooling fan & module / clutch', ['fan']);
-  P('p_reservoir', 'Coolant reservoir / degas bottle', ['coolant']);
+  P('p_reservoir', 'Coolant reservoir / degas bottle', ['coolant', 'coolant_reservoir']);
   P('p_heater_core', 'Heater core', ['heater_core']);
   P('p_tensioner', 'Belt tensioner', ['tensioner']);
   P('p_idler', 'Idler pulley', ['tensioner']);
@@ -163,11 +163,11 @@ export function buildCatalog(o) {
   P('p_tb', 'Throttle body', ['throttle_body']);
   P('p_intake_tube', 'Air intake tube & resonator', ['air_filter', 'maf'], { fab: 'Can be replaced with a fabricated tube (aluminum or silicone couplers). The MAF must keep its calibrated housing diameter.' });
   P('p_battery', 'Battery', ['battery']);
-  P('p_battery_cables', 'Battery cables & terminals', ['battery', 'starter'], { fab: 'Make cables from welding cable (2 AWG or larger) with crimped and soldered lugs and heat-shrink.' });
+  P('p_battery_cables', 'Battery cables & terminals', ['battery', 'starter', 'battery_cables'], { fab: 'Make cables from welding cable (2 AWG or larger) with crimped and soldered lugs and heat-shrink.' });
   P('p_alternator', 'Alternator', ['alternator']);
   P('p_starter', 'Starter', ['starter']);
   if (manual) P('p_clutch_cable', o.clutchHydraulic ? 'Clutch master & slave cylinder' : 'Clutch cable, quadrant & firewall adjuster', ['clutch_cable']);
-  if (manual) P('p_shifter', 'Shifter bushings / shifter', ['transmission']);
+  if (manual) P('p_shifter', 'Shifter bushings / shifter', ['transmission', 'shifter']);
   if (rwdLike) P('p_ujoints', 'U-joints', ['driveshaft'], { qty: 2 });
   if (rwdLike) P('p_center_bearing', 'Driveshaft center support bearing (two-piece shafts only)', ['driveshaft']);
   if (o.rearSuspension === 'solid' && rwdLike) {
@@ -186,6 +186,9 @@ export function buildCatalog(o) {
   P('p_brake_lines', 'Hard brake lines', ['brake_lines'], { fab: 'Bend from bulk copper-nickel line (usually 3/16 in) with the correct flare (double or ISO bubble). Use the original fittings.', safety: true });
   P('p_pb_cables', 'Parking brake cables', ['parking_brake']);
   P('p_hubs', 'Front wheel bearings / hub assemblies', ['bearing_FL', 'bearing_FR'], { qty: 2 });
+  P('p_balancer', 'Harmonic balancer', ['harmonic_balancer'], { note: 'Use a balancer installer, not a hammer. Check the front crank seal while it is off.' });
+  P('p_steering_shaft', 'Steering intermediate shaft', ['steering_shaft']);
+  P('p_fuel_lines', 'Fuel line sections / repair kit', ['fuel_lines'], { safety: true, note: 'Use fuel-rated line and fittings only.' });
   P('p_lugs', 'Wheel studs & lug nuts', ['bearing_FL', 'bearing_FR', 'bearing_RL', 'bearing_RR'], { cat: 'hardware' });
   if (o.frontSuspension === 'strut') {
     P('p_struts', 'Front struts', ['strut_FL', 'strut_FR'], { qty: 2 });
@@ -205,19 +208,19 @@ export function buildCatalog(o) {
   P('p_tierods', 'Inner & outer tie rod ends', ['tierod_L', 'tierod_R'], { qty: 4 });
   P('p_rack', o.steering === 'box' ? 'Steering gearbox' : 'Steering rack & boots', ['steering_rack']);
   P('p_ps_pump', 'Power steering pump', ['ps_pump']);
-  P('p_ps_hoses', 'Power steering pressure & return hoses', ['ps_pump', 'steering_rack'], { fab: 'Return (low-pressure) hose can be made from bulk PS return hose. Pressure hoses must be bought or made by a hydraulic shop.' });
+  P('p_ps_hoses', 'Power steering pressure & return hoses', ['ps_pump', 'steering_rack', 'ps_hoses'], { fab: 'Return (low-pressure) hose can be made from bulk PS return hose. Pressure hoses must be bought or made by a hydraulic shop.' });
   P('p_ac_compressor', 'A/C compressor & clutch', ['ac_system']);
   P('p_condenser', 'A/C condenser', ['ac_system']);
   P('p_mufflers', o.dualExhaust ? 'Mufflers (pair)' : 'Muffler', ['muffler']);
   P('p_exhaust_hangers', 'Exhaust hangers & isolators', ['exhaust'], { cat: 'hardware', fab: 'Hangers can be bent from 3/8 in steel rod; use rubber isolators.' });
   P('p_cats', `Catalytic converter${banks > 1 ? 's' : ''}`, ['cat_1', 'cat_2']);
-  P('p_wiper_motor', 'Wiper motor & linkage', ['wipers']);
+  P('p_wiper_motor', 'Wiper motor & linkage', ['wipers', 'wiper_motor']);
   P('p_washer_pump', 'Washer pump', ['washer']);
   P('p_headlamps', 'Headlamp assemblies', ['headlights']);
   P('p_taillamps', 'Tail lamp assemblies', ['taillights']);
-  P('p_blower', 'Blower motor & resistor', ['interior']);
+  P('p_blower', 'Blower motor & resistor', ['interior', 'blower']);
   P('p_weatherstrip', 'Door & window weatherstrips', ['body']);
-  P('p_window_reg', 'Window regulators & motors', ['body']);
+  P('p_window_reg', 'Window regulators & motors', ['body', 'window_reg_L', 'window_reg_R']);
   P('p_door_hw', 'Door hinge pins & bushings, check straps, latches', ['body']);
   P('p_seatbelts', 'Seat belts & buckles', ['restraints']);
 
@@ -226,36 +229,37 @@ export function buildCatalog(o) {
   E('e_o2_up', `Upstream O2 sensor${banks > 1 ? 's (2)' : ''}`, ['o2_up_1', 'o2_up_2'], { qty: banks });
   E('e_o2_down', `Downstream O2 sensor${banks > 1 ? 's (2)' : ''}`, ['o2_down_1', 'o2_down_2'], { qty: banks });
   E('e_maf', 'Mass air flow (MAF) sensor', ['maf']);
-  E('e_iat', 'Intake air temperature sensor', ['maf']);
-  E('e_tps', 'Throttle position sensor', ['throttle_body']);
-  E('e_ect', 'Engine coolant temperature sensor & gauge sender', ['thermostat']);
+  E('e_iat', 'Intake air temperature sensor', ['maf', 'iat_sensor']);
+  E('e_tps', 'Throttle position sensor', ['throttle_body', 'tps']);
+  E('e_ect', 'Engine coolant temperature sensor & gauge sender', ['thermostat', 'ect_sensor']);
   E('e_cmp', 'Camshaft position sensor', ['cam_sensor']);
   E('e_ckp', 'Crankshaft position sensor', ['crank_sensor']);
-  E('e_knock', 'Knock sensor', ['engine']);
-  E('e_oil_psi', 'Oil pressure switch / sender', ['oil']);
+  E('e_knock', 'Knock sensor', ['engine', 'knock_sensor']);
+  E('e_oil_psi', 'Oil pressure switch / sender', ['oil', 'oil_pressure_sender']);
   E('e_vss', 'Vehicle speed sensor', ['transmission']);
   if (o.egr) E('e_dpfe', 'EGR pressure feedback sensor & hoses', ['egr']);
   if (o.egr) E('e_egr', 'EGR valve & vacuum regulator', ['egr']);
   E('e_fuel_sender', 'Fuel level sender', ['fuel_tank']);
-  E('e_fuel_relay', 'Fuel pump relay & inertia switch', ['fuel_pump']);
-  E('e_relays', 'Relays & fuses (spares)', ['battery', 'interior']);
+  E('e_fuel_relay', 'Fuel pump relay & inertia switch', ['fuel_pump', 'inertia_switch', 'fuse_box']);
+  E('e_relays', 'Relays & fuses (spares)', ['battery', 'interior', 'fuse_box']);
   E('e_abs', 'ABS wheel speed sensors (if equipped)', ['bearing_FL', 'bearing_FR']);
   E('e_brake_switch', 'Brake light switch', ['taillights']);
   E('e_reverse', 'Reverse light switch', ['transmission', 'taillights']);
   if (manual) E('e_clutch_switch', 'Clutch pedal position switch', ['clutch_cable']);
   E('e_ign_switch', 'Ignition switch & lock cylinder', ['interior']);
   E('e_horn', 'Horn', ['washer']);
+  E('e_pcm', 'Engine computer (PCM)', ['pcm'], { note: 'Match the calibration code on the PCM label.' });
 
   // ---------- Hardware & small parts ----------
   const H = (id, name, parts, extra = {}) => add({ id, cat: 'hardware', name, parts, ...extra });
-  H('h_vac_hose', 'Vacuum hose (bulk 3/32, 5/32, 7/32 in) and caps', ['intake_gasket', 'pcv', 'brake_master', 'egr'], { fab: 'Cut to length from bulk.' });
+  H('h_vac_hose', 'Vacuum hose (bulk 3/32, 5/32, 7/32 in) and caps', ['intake_gasket', 'pcv', 'brake_master', 'egr', 'vacuum_hoses'], { fab: 'Cut to length from bulk.' });
   H('h_clamps', 'Hose clamps (worm and spring)', ['hoses', 'heater_core']);
-  H('h_fuel_clips', 'Fuel line quick-connect clips / spring locks', ['fuel_filter']);
-  H('h_exhaust_bolts', 'Exhaust manifold studs, bolts & nuts', ['exhaust']);
+  H('h_fuel_clips', 'Fuel line quick-connect clips / spring locks', ['fuel_filter', 'fuel_lines']);
+  H('h_exhaust_bolts', 'Exhaust manifold studs, bolts & nuts', ['exhaust', 'exh_manifold', 'exh_manifold_L', 'exh_manifold_R']);
   H('h_caliper_bolts', 'Caliper guide pins, boots & bolts', ['caliper_FL', 'caliper_FR']);
   H('h_cotter', 'Cotter pins, castle nuts, axle nuts', ['tierod_L', 'tierod_R', 'balljoint_FL', 'balljoint_FR']);
   H('h_body_clips', 'Body, trim and splash shield clips & push pins', ['body']);
-  H('h_connectors', 'Electrical connectors, terminals, pigtails', ['interior', 'battery']);
+  H('h_connectors', 'Electrical connectors, terminals, pigtails', ['interior', 'battery', 'pcm', 'battery_cables']);
 
   // ---------- Fabricate or make ----------
   const F = (id, name, parts, fab, extra = {}) => add({ id, cat: 'fab', name, parts, fab, ...extra });

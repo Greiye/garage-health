@@ -7,6 +7,11 @@ import { openServiceForm, componentFieldsHTML, readComponentFields } from './ser
 import { openRotation } from './rotation.js';
 import { vehicleCatalog } from '../data/repo.js';
 import { pnHTML } from './catalogView.js';
+import { mountLocation, locationSection } from './locationView.js';
+import { warrantyStatus, warrantyText } from '../data/records.js';
+import { partModelSection, mountPartModel } from './partModelView.js';
+import { wearSectionHTML, openWearLife } from './wearView.js';
+import { priceSectionHTML, onPriceClick } from './pricesView.js';
 
 export const chip = (level, extra = '', label) => `<span class="chip lv-${level}">${esc(label || LEVELS[level].label)}${extra}</span>`;
 export const dot = (level, blink) => `<span class="dot lv-${level} ${blink ? 'blink' : ''}"></span>`;
@@ -25,7 +30,8 @@ export function partRow(app, p) {
   const h = app.st.health.get(p.id);
   const c = app.st.component.get(p.id);
   const sub = h.reasons[0]?.text || (c?.brand ? `${c.brand} ${c.model || ''}` : 'No data yet');
-  return `<li class="row-item" data-part="${p.id}">${dot(h.level, h.blink)}<div class="grow"><div>${esc(p.name)}</div><div class="muted small">${esc(sub)}</div></div>${chip(h.level, '', h.levelLabel)}</li>`;
+  const w = warrantyStatus(c, app.st.vehicle.odometer);
+  return `<li class="row-item" data-part="${p.id}">${dot(h.level, h.blink)}<div class="grow"><div>${esc(p.name)}${w?.active ? ` <span class="wbadge" title="${esc(warrantyText(w))}">W</span>` : ''}</div><div class="muted small">${esc(sub)}</div></div>${chip(h.level, '', h.levelLabel)}</li>`;
 }
 
 export async function renderPart(app, el, partId) {
@@ -47,6 +53,8 @@ export async function renderPart(app, el, partId) {
 
   const usedMiles = comp?.installMiles != null && odo != null ? odo - comp.installMiles : null;
   const ageYears = comp?.mfgDate ? monthsBetween(comp.mfgDate, todayISO()) / 12 : null;
+  const wearHTML = await wearSectionHTML(app, p);
+  const priceHTML = await priceSectionHTML(app, p);
 
   el.innerHTML = `
   <div class="panel-head"><button class="icon-btn" data-back aria-label="Back">←</button>
@@ -55,6 +63,8 @@ export async function renderPart(app, el, partId) {
 
   ${h.reasons.length ? `<ul class="reasons">${h.reasons.map((r) => `<li>${dot(r.level)} ${esc(r.text)}</li>`).join('')}</ul>` : ''}
   ${p.notes ? `<p class="note">${esc(p.notes)}</p>` : ''}
+  ${locationSection()}
+  ${partModelSection(p)}
   ${catalogFor(st.vehicle, p)}
 
   <div class="actions">
@@ -81,7 +91,7 @@ export async function renderPart(app, el, partId) {
       ${kv('Miles on it', usedMiles != null ? fmtMi(usedMiles) : '')}
       ${kv('Price', fmtMoney(comp.price))}
       ${kv('Bought from', comp.vendor)}
-      ${kv('Warranty', [comp.warrantyMonths && `${comp.warrantyMonths} mo`, comp.warrantyMiles && fmtMi(comp.warrantyMiles)].filter(Boolean).join(' / '))}
+      ${kv('Warranty', warrantyText(warrantyStatus(comp, odo)) || [comp.warrantyMonths && `${comp.warrantyMonths} mo`, comp.warrantyMiles && fmtMi(comp.warrantyMiles)].filter(Boolean).join(' / '))}
       ${tire && comp.positionHistory?.length > 1 ? kv('Positions', comp.positionHistory.map((x) => (st.allParts.find((pp) => pp.id === x.partId)?.position || '?')).join(' → ')) : ''}
     </dl>
     ${compAtts.length ? `<div class="thumbs">${compAtts.map(thumb).join('')}</div>` : ''}
@@ -92,6 +102,8 @@ export async function renderPart(app, el, partId) {
   ${ms ? `<section><div class="sec-head"><h3>${esc(ms.label)}</h3><span class="muted small">${ms.nominal != null ? `new ${ms.nominal} · limit ${ms.limit} ${esc(ms.unit)}` : 'Set limits in Intervals & limits'}</span></div>
     ${meas.length ? `${sparkline(meas.slice().reverse(), ms)}<table class="tbl"><tr><th>Date</th><th>Miles</th><th>${esc(ms.unit)}</th><th>Note</th></tr>${meas.map((m) => `<tr><td>${fmtDate(m.date)}</td><td>${fmtMi(m.miles)}</td><td><b>${m.value}</b></td><td>${esc(m.note || '')}</td></tr>`).join('')}</table>` : '<p class="muted small">No measurements yet.</p>'}
   </section>` : ''}
+  ${wearHTML}
+  ${priceHTML}
 
   <section><div class="sec-head"><h3>Intervals & limits</h3><button class="btn small" data-act="settings">Edit</button></div>
     <dl class="kv">
@@ -113,9 +125,13 @@ export async function renderPart(app, el, partId) {
     ${pastComps.length ? `<h4>Previous ${tire ? 'tires' : 'parts'}</h4><ul class="list">${pastComps.map((c) => `<li class="row-item"><div class="grow"><div>${esc([c.brand, c.model].filter(Boolean).join(' ') || 'Unrecorded part')} ${c.partNumber ? `<span class="muted small">#${esc(c.partNumber)}</span>` : ''}</div><div class="muted small">${fmtDate(c.installDate)} → ${fmtDate(c.removedDate)}${c.installMiles != null && c.removedMiles != null ? ` · ${fmtMi(c.removedMiles - c.installMiles)} of use` : ''}</div></div></li>`).join('')}</ul>` : ''}
   </section>`;
 
+  try { mountLocation(app, el.querySelector('[data-loc-host]'), p); } catch (err) { console.error(err); el.querySelector('section.loc').hidden = true; }
+  try { mountPartModel(el.querySelector('[data-pm-host]'), p, h.level); } catch (err) { console.error(err); }
   el.querySelector('[data-back]').onclick = () => app.showTab('health');
   el.onclick = async (e) => {
+    if (await onPriceClick(app, p, e)) return;
     const a = e.target.closest('[data-act]')?.dataset.act;
+    if (a === 'wearlife') return openWearLife(app, p);
     const rs = e.target.closest('[data-resolve]');
     const sv = e.target.closest('[data-service]');
     const at = e.target.closest('[data-att]');

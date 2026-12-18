@@ -9,10 +9,14 @@ import { renderHealth, renderLog } from './ui/views.js';
 import { renderPart, renderSlot } from './ui/partPanel.js';
 import { renderObd } from './ui/obdView.js';
 import { renderSpecs } from './ui/specsView.js';
+import { renderShop } from './ui/shopView.js';
 import { renderInspect } from './ui/inspectView.js';
 import { renderGarage, openOdometer, openVehicleWizard } from './ui/garageView.js';
 import { esc, fmtMi, $ } from './ui/util.js';
 import { initSync } from './ui/syncView.js';
+import { checkNotifications, initNotificationTaps } from './ui/notify.js';
+import { initPartSearch } from './ui/partSearch.js';
+import { pushWidget } from './ui/widget.js';
 
 const TABS = [
   ['health', 'Health', '◉'],
@@ -20,6 +24,7 @@ const TABS = [
   ['log', 'Log', '☰'],
   ['obd', 'OBD', '⚡'],
   ['specs', 'Specs', '⚙'],
+  ['shop', 'Shop', '⚒'],
   ['garage', 'Garage', '⌂'],
 ];
 
@@ -36,6 +41,8 @@ const app = {
     this.viewer.applyHealth(this.st.slotHealth);
     this.renderHeader();
     this.showTab('health');
+    checkNotifications(this).catch((e) => console.warn('notify', e));
+    pushWidget(this).catch((e) => console.warn('widget', e));
   },
 
   async refresh({ keepPanel = false } = {}) {
@@ -47,6 +54,7 @@ const app = {
     }
     this.viewer.applyHealth(this.st.slotHealth);
     this.renderHeader();
+    pushWidget(this).catch((e) => console.warn('widget', e));
     // Don't redraw the OBD tab on every live alert, it updates itself.
     if (keepPanel && this.tab === 'obd') return;
     this.renderPanel();
@@ -92,6 +100,7 @@ const app = {
       case 'log': return renderLog(this, el);
       case 'obd': return renderObd(this, el);
       case 'specs': return renderSpecs(this, el);
+      case 'shop': return renderShop(this, el);
       case 'garage': return renderGarage(this, el);
       default: return renderHealth(this, el);
     }
@@ -124,6 +133,7 @@ function shell() {
         <label class="tgl"><input type="checkbox" id="showbody" checked> Body</label>
         <label class="slider">Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
         <button class="icon-btn" id="reset" title="Reset view">⟲</button>
+        <div class="psearch"><input type="search" id="part-search" placeholder="Find a part…" autocomplete="off" aria-label="Find a part on the model"><ul id="part-results" class="psearch-list" hidden></ul></div>
         <button class="icon-btn only-mobile" id="expand" title="Bigger model">⤢</button>
         <button class="icon-btn" id="minimize" title="Shrink the model to a small window">▁</button>
       </div>
@@ -190,6 +200,8 @@ async function boot() {
   };
 
   initSync();
+  initPartSearch(app, $('#part-search'), $('#part-results'));
+  initNotificationTaps(app);
   const id = await currentVehicleId();
   if (id) await app.loadVehicle(id);
   else openVehicleWizard(app, { first: true });

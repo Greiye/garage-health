@@ -1,6 +1,10 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { PIDS } from './pids.js';
-import { parseDtcResponse } from './dtc.js';
+import { parseDtcResponse, decodeDtc } from './dtc.js';
+import { PromptTransport } from './promptTransport.js';
+
+// PIDs read from the freeze frame (load, coolant, trims, MAP, rpm, speed, timing, IAT, MAF, throttle).
+export const FF_PIDS = ['04', '05', '06', '07', '08', '09', '0B', '0C', '0D', '0E', '0F', '10', '11'];
 
 // Native Bluetooth Classic bridge: android/app/src/main/java/com/mike/garagehealth/ObdSerialPlugin.java
 const ObdSerial = registerPlugin('ObdSerial');
@@ -8,11 +12,10 @@ const ObdSerial = registerPlugin('ObdSerial');
 // ---------- Transports ----------
 // Android: Bluetooth Classic SPP via the app's own ObdSerial plugin — the same
 // kind of link OBD Fusion / OBDroid use with ELM327 adapters.
-export class BluetoothTransport {
+export class BluetoothTransport extends PromptTransport {
   constructor() {
+    super();
     this.address = null;
-    this.buffer = '';
-    this.waiter = null;
   }
   static available() {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -27,7 +30,7 @@ export class BluetoothTransport {
     address = normalizeMac(address);
     if (!address) throw new Error('Enter the adapter address as 6 pairs, e.g. 11:33:77:54:00:34');
     this.listener = await ObdSerial.addListener('data', ({ value }) => this.onData(value));
-    this.dropListener = await ObdSerial.addListener('disconnected', () => { this.address = null; this.waiter?.reject?.(new Error('Adapter disconnected')); });
+    this.dropListener = await ObdSerial.addListener('disconnected', () => { this.address = null; this.fail(new Error('Adapter disconnected')); });
     try {
       await ObdSerial.connect({ address });
     } catch (e) {
@@ -36,29 +39,8 @@ export class BluetoothTransport {
     }
     this.address = address;
   }
-  onData(chunk) {
-    this.buffer += chunk;
-    if (this.buffer.includes('>') && this.waiter) {
-      const out = this.buffer.slice(0, this.buffer.lastIndexOf('>'));
-      this.buffer = '';
-      const w = this.waiter;
-      this.waiter = null;
-      w.resolve(out);
-    }
-  }
-  async send(cmd, timeout = 4000) {
-    this.buffer = '';
-    const done = new Promise((resolve, reject) => {
-      this.waiter = { resolve, reject };
-      setTimeout(() => {
-        if (this.waiter?.resolve === resolve) {
-          this.waiter = null;
-          reject(new Error(`Timeout on ${cmd}`));
-        }
-      }, timeout);
-    });
-    await ObdSerial.write({ value: cmd + '\r' });
-    return done;
+  async write(text) {
+    await ObdSerial.write({ value: text });
   }
   async removeListeners() {
     try { await this.listener?.remove(); } catch {}
@@ -91,7 +73,7 @@ export function normalizeMac(s) {
 
 // PC (Chrome/Edge): Web Serial. Works with USB ELM327 adapters, and with
 // Bluetooth Classic adapters once paired in Windows (they appear as a COM port).
-export class WebSerialTransport {
+export class WebSerialTransport extends PromptTransport {
   static available() { return typeof navigator !== 'undefined' && 'serial' in navigator; }
   async connect(baudRate = 38400) {
     this.port = await navigator.serial.requestPort();
@@ -111,24 +93,8 @@ export class WebSerialTransport {
       } catch {}
     })();
   }
-  onData(chunk) {
-    this.buffer += chunk;
-    if (this.buffer.includes('>') && this.waiter) {
-      const out = this.buffer.slice(0, this.buffer.lastIndexOf('>'));
-      this.buffer = '';
-      const w = this.waiter;
-      this.waiter = null;
-      w.resolve(out);
-    }
-  }
-  async send(cmd, timeout = 4000) {
-    this.buffer = '';
-    const done = new Promise((resolve, reject) => {
-      this.waiter = { resolve };
-      setTimeout(() => { if (this.waiter?.resolve === resolve) { this.waiter = null; reject(new Error(`Timeout on ${cmd}`)); } }, timeout);
-    });
-    await this.writer.write(new TextEncoder().encode(cmd + '\r'));
-    return done;
+  async write(text) {
+    await this.writer.write(new TextEncoder().encode(text));
   }
   async disconnect() {
     try { await this.reader?.cancel(); this.reader?.releaseLock(); } catch {}
@@ -166,16 +132,10 @@ export class WebBleTransport extends WebSerialTransport {
     await this.rx.startNotifications();
     this.address = this.device.id;
   }
-  async send(cmd, timeout = 4000) {
-    this.buffer = '';
-    const done = new Promise((resolve, reject) => {
-      this.waiter = { resolve };
-      setTimeout(() => { if (this.waiter?.resolve === resolve) { this.waiter = null; reject(new Error(`Timeout on ${cmd}`)); } }, timeout);
-    });
-    const bytes = new TextEncoder().encode(cmd + '\r');
+  async write(text) {
+    const bytes = new TextEncoder().encode(text);
     if (this.tx.properties.writeWithoutResponse) await this.tx.writeValueWithoutResponse(bytes);
     else await this.tx.writeValue(bytes);
-    return done;
   }
   async disconnect() {
     try { await this.rx?.stopNotifications(); } catch {}
@@ -213,6 +173,9 @@ export class DemoTransport {
     if (c === '03') return '43 ' + this.dtcs.map((d) => d.slice(1).match(/../g).join(' ')).join(' ') + ' 00 00';
     if (c === '07') return 'NO DATA';
     if (c === '04') { this.dtcs = []; return '44'; }
+    // Mode 02 freeze frame (frame 00): the DTC that stored it, then PIDs as captured.
+    if (c === '020200') return this.dtcs.length ? `42 02 00 ${this.dtcs[0].slice(1).match(/../g).join(' ')}` : '42 02 00 00 00';
+    if (/^02[0-9A-F]{2}00$/.test(c)) { if (!this.dtcs.length) return 'NO DATA'; const r = await this.reply('01' + c.slice(2, 4)); return r.startsWith('41') ? r.replace(/^41 (..)/, '42 $1 00') : r; }
     const rpm = 760 + Math.max(0, Math.sin(t / 6)) * 2200 + Math.random() * 30;
     const warm = Math.min(1, t / 60);
     const map = {
@@ -228,6 +191,30 @@ export class DemoTransport {
 }
 
 // ---------- ELM327 protocol ----------
+// Data bytes after `prefix` (e.g. "410C") on the first reply line that
+// carries it. A line the adapter flagged (<DATA ERROR, BUS ERROR…) or one with
+// non-hex noise is skipped, so a damaged reply reads as "no value" instead of
+// a wrong one.
+export function replyBytes(resp, prefix) {
+  for (const line of String(resp).split(/[\r\n]+/)) {
+    if (/ERROR|STOPPED/i.test(line)) continue;
+    const h = line.replace(/\s/g, '').toUpperCase();
+    const i = h.indexOf(prefix);
+    if (i === -1) continue;
+    const data = h.slice(i + prefix.length);
+    if (!/^[0-9A-F]*$/.test(data)) continue;
+    return data.match(/../g)?.map((x) => parseInt(x, 16)) || [];
+  }
+  return null;
+}
+
+// ATRV answers like "14.1V" (some clones: "14.1 V", "14V"). Anything else,
+// such as a stray OBD reply, is not a voltage.
+export function parseVoltage(resp) {
+  const m = String(resp).trim().match(/^(\d{1,2}(?:\.\d+)?)\s*V$/i);
+  return m ? parseFloat(m[1]) : null;
+}
+
 export class Elm327 {
   constructor(transport, log = () => {}) {
     this.t = transport;
@@ -288,31 +275,43 @@ export class Elm327 {
   }
   // Extract data bytes following "41 XX" from possibly multi-ECU output.
   dataBytes(resp, pid) {
-    for (const line of resp.split(/[\r\n]+/)) {
-      const h = line.replace(/\s/g, '').toUpperCase();
-      const i = h.indexOf('41' + pid);
-      if (i === -1) continue;
-      const data = h.slice(i + 4);
-      return data.match(/../g)?.map((x) => parseInt(x, 16)) || [];
-    }
-    return null;
+    return replyBytes(resp, '41' + pid);
   }
   async readPid(pid) {
     const def = PIDS[pid];
     const r = await this.cmd('01' + pid);
     const bytes = this.dataBytes(r, pid);
     if (!bytes || bytes.length < def.bytes) return null;
-    return def.f(bytes);
+    const v = def.f(bytes);
+    return Number.isFinite(v) ? v : null;
   }
   async readVoltage() {
-    const r = await this.cmd('ATRV');
-    const v = parseFloat(r);
-    return Number.isFinite(v) ? v : null;
+    return parseVoltage(await this.cmd('ATRV'));
   }
   async readDtcs() {
     const stored = parseDtcResponse(await this.cmd('03', 8000), '43', this.isCan);
     const pending = parseDtcResponse(await this.cmd('07', 8000).catch(() => ''), '47', this.isCan);
     return { stored, pending: pending.filter((c) => !stored.includes(c)) };
+  }
+  // Mode 02 freeze frame 00: the conditions the PCM saved when it stored a code.
+  // Returns { code, values: { channel: value } } or null when nothing is stored.
+  async readFreezeFrame(pids = FF_PIDS) {
+    const r = await this.cmd('020200', 5000).catch(() => '');
+    const b = this.frameBytes(r, '02');
+    if (!b || b.length < 2 || (b[0] === 0 && b[1] === 0)) return null;
+    const code = decodeDtc(b.slice(0, 2).map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase());
+    const values = {};
+    for (const pid of pids) {
+      if (this.supported.size && !this.supported.has(pid)) continue;
+      const def = PIDS[pid];
+      const fb = this.frameBytes(await this.cmd(`02${pid}00`, 3000).catch(() => ''), pid);
+      if (fb && fb.length >= def.bytes) values[def.ch] = def.f(fb);
+    }
+    return { code, values, at: new Date().toISOString() };
+  }
+  // Data bytes following "42 PID 00" (mode 02 reply, frame 00).
+  frameBytes(resp, pid) {
+    return replyBytes(resp, '42' + pid + '00');
   }
   async clearDtcs() {
     const r = await this.cmd('04', 8000);

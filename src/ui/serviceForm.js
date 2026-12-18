@@ -18,7 +18,8 @@ export function componentFieldsHTML(part, c = {}, prefix = '') {
     ${tire ? f('dot', 'DOT date code (WWYY)', c.dot, 'inputmode="numeric" maxlength="4" placeholder="2321"') : f('mfgDate', 'Manufacture date', c.mfgDate, 'type="date"')}
     ${f('price', 'Price', c.price, 'type="number" step="0.01" inputmode="decimal"')}
     ${tire ? f('vendor', 'Bought from', c.vendor) : f('warrantyMonths', 'Warranty (months)', c.warrantyMonths, 'type="number"')}
-    ${tire ? f('warrantyMiles', 'Treadwear warranty (mi)', c.warrantyMiles, 'type="number"') : ''}
+    ${f('warrantyMiles', tire ? 'Treadwear warranty (mi)' : 'Warranty (miles)', c.warrantyMiles, 'type="number"')}
+    ${tire ? '' : `<label class="chk"><input type="checkbox" name="${prefix}warrantyLifetime" ${c.warrantyLifetime ? 'checked' : ''}> Lifetime warranty</label>`}
   </div>`;
 }
 
@@ -26,7 +27,7 @@ export function readComponentFields(fd, prefix = '', part) {
   const g = (k) => (fd.get(prefix + k) ?? '').toString().trim();
   const c = {
     brand: g('brand'), model: g('model'), partNumber: g('partNumber'), vendor: g('vendor'),
-    price: num(g('price')), warrantyMonths: num(g('warrantyMonths')), warrantyMiles: num(g('warrantyMiles')),
+    price: num(g('price')), warrantyMonths: num(g('warrantyMonths')), warrantyMiles: num(g('warrantyMiles')), warrantyLifetime: !!fd.get(prefix + 'warrantyLifetime'),
   };
   if (part?.kind === 'tire') {
     c.size = g('size');

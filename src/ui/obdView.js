@@ -1,5 +1,6 @@
 import { db, getSetting, setSetting } from '../data/db.js';
-import { addFlag } from '../data/repo.js';
+import { addFlag, setOdometer } from '../data/repo.js';
+import { distanceFromRows } from '../data/records.js';
 import { BluetoothTransport, normalizeMac, setKeepAwake, WebSerialTransport, WebBleTransport, DemoTransport, Elm327, Poller, RecordingService } from '../obd/elm327.js';
 import { applyKeepScreenOn } from './display.js';
 import { CHANNELS, PIDS, evaluate } from '../obd/pids.js';
@@ -20,7 +21,7 @@ const CH_PID = Object.fromEntries(Object.entries(PIDS).map(([pid, d]) => [d.ch, 
 const ALWAYS_PIDS = ['0C', '05', '1F']; // rpm, coolant, run time: needed to know running / warmed-up state
 const PICKABLE = Object.keys(CHANNELS).filter((ch) => CH_PID[ch] || ch === 'voltage');
 async function dashConfig(vehicleId) {
-  return { gauges: GAUGES, rateMs: 0, fsStyle: 'compact', ...(await getSetting(`obdDash:${vehicleId}`, {})) };
+  return { gauges: GAUGES, rateMs: 0, fsStyle: 'cockpit', ...(await getSetting(`obdDash:${vehicleId}`, {})) };
 }
 async function saveDashConfig(vehicleId, cfg) {
   live.cfg = cfg;
@@ -84,7 +85,7 @@ export async function renderObd(app, el) {
 
   <section class="card">
     <div class="sec-head"><h3>Trouble codes</h3>${live.status === 'connected' && activeDtcs.length ? '<button class="btn small danger" data-act="cleardtc">Clear codes</button>' : ''}</div>
-    ${activeDtcs.length ? `<ul class="list">${activeDtcs.map((d) => `<li class="row-item"><span class="dot lv-${dtcSeverity(d.code) === 'critical' ? 'red' : 'orange'} ${dtcSeverity(d.code) === 'critical' ? 'blink' : ''}"></span><div class="grow"><b>${esc(d.code)}</b>${d.pending ? ' <span class="muted small">pending</span>' : ''}<div class="small">${esc(describeDtc(d.code))}</div><div class="muted small">First seen ${fmtDate(d.firstSeen?.slice(0, 10))} · ${partsForDtc(d.code).length ? 'Lights up: ' + esc(partsForDtc(d.code).map((k) => app.st.parts.find((p) => p.key === k)?.name).filter(Boolean).join(', ')) : 'No part mapping'}</div></div><button class="btn small" data-dtc-off="${d.id}">Mark fixed</button></li>`).join('')}</ul>` : '<p class="muted small">No active codes recorded.</p>'}
+    ${activeDtcs.length ? `<ul class="list">${activeDtcs.map((d) => `<li class="row-item"><span class="dot lv-${dtcSeverity(d.code) === 'critical' ? 'red' : 'orange'} ${dtcSeverity(d.code) === 'critical' ? 'blink' : ''}"></span><div class="grow"><b>${esc(d.code)}</b>${d.pending ? ' <span class="muted small">pending</span>' : ''}<div class="small">${esc(describeDtc(d.code))}</div>${d.freeze ? `<div class="small ff">Freeze frame: ${esc(freezeLine(d.freeze))}</div>` : ''}<div class="muted small">First seen ${fmtDate(d.firstSeen?.slice(0, 10))} · ${partsForDtc(d.code).length ? 'Lights up: ' + esc(partsForDtc(d.code).map((k) => app.st.parts.find((p) => p.key === k)?.name).filter(Boolean).join(', ')) : 'No part mapping'}</div></div><button class="btn small" data-dtc-off="${d.id}">Mark fixed</button></li>`).join('')}</ul>` : '<p class="muted small">No active codes recorded.</p>'}
     <form class="row" data-manual-dtc><input name="code" placeholder="Add code from another scanner, e.g. P0171" class="grow" pattern="[PCBUpcbu][0-9A-Fa-f]{4}"><button class="btn">Add</button></form>
     ${dtcs.filter((d) => !d.active).length ? `<details class="small"><summary>Past codes (${dtcs.filter((d) => !d.active).length})</summary><ul>${dtcs.filter((d) => !d.active).map((d) => `<li>${esc(d.code)} · ${esc(describeDtc(d.code))} · ${fmtDate(d.firstSeen?.slice(0, 10))} → ${fmtDate(d.clearedAt?.slice(0, 10))}</li>`).join('')}</ul></details>` : ''}
   </section>
@@ -126,11 +127,22 @@ export async function renderObd(app, el) {
 function gauge(ch) {
   const d = CHANNELS[ch];
   const v = live.sample[ch];
-  const bad = live.alertsByCh?.[ch];
   const sc = live.R ? scaleFor(ch, live.R) : null;
   const txt = v == null ? '—' : v.toFixed(d.dp);
   const bar = sc ? `<span class="gbar" style="background:${zoneGradient(sc)}"><i class="gneedle" style="left:${v == null ? 0 : needlePct(sc, v)}%" ${v == null ? 'hidden' : ''}><b class="gnv">${txt}</b></i><span class="gmin">${sc.min}</span><span class="gmax">${sc.max}</span></span>` : '';
-  return `<div class="gauge ${gaugeClass(ch, v)}" data-g="${ch}"><span class="g-name">${esc(d.name)}</span><span class="g-val">${txt}</span><span class="g-unit">${esc(d.unit)}</span>${bar}</div>`;
+  // Glance bar: a fill behind the numbers (back layer) plus a thin zone strip; numbers sit on top.
+  const glance = sc ? `<span class="gfill" style="${fillStyle(sc, v)}"></span><span class="gzone" style="background:${zoneGradient(sc)}"></span>` : '';
+  const range = sc ? `<span class="g-range">${fmtTick(sc.min)} – ${fmtTick(sc.max)}</span>` : '';
+  return `<div class="gauge ${gaugeClass(ch, v)}" data-g="${ch}">${glance}<span class="g-name">${esc(d.name)}</span>${range}<span class="g-val">${txt}</span><span class="g-unit">${esc(d.unit)}</span>${bar}</div>`;
+}
+
+const fmtTick = (n) => (Math.abs(n) >= 1000 ? `${+(n / 1000).toFixed(1)}k` : `${+n.toFixed(2)}`);
+// Fill grows from the scale's zero (centre for ± channels like fuel trims), else from the left edge.
+function fillStyle(sc, v) {
+  if (v == null) return 'left:0;width:0';
+  const base = sc.min < 0 && sc.max > 0 ? needlePct(sc, 0) : 0;
+  const p = needlePct(sc, v);
+  return `left:${Math.min(base, p)}%;width:${Math.abs(p - base)}%`;
 }
 
 // Alert from the rules wins; otherwise the zone the needle sits in colors the tile.
@@ -155,6 +167,8 @@ function updateGauges(el) {
       n.hidden = v == null;
       if (v != null) { n.style.left = `${needlePct(scaleFor(ch, live.R), v)}%`; n.firstChild.textContent = txt; }
     }
+    const f = g.querySelector('.gfill');
+    if (f && live.R) f.style.cssText = fillStyle(scaleFor(ch, live.R), v);
     g.className = `gauge ${gaugeClass(ch, v)}`;
   }
   const rec = el?.querySelector('[data-act=record]');
@@ -291,13 +305,14 @@ async function connect(app, el, transport, address, name) {
 }
 
 async function disconnect(app, el) {
+  const wasDemo = live.transport instanceof DemoTransport;
   live.poller?.stop();
   try { await live.transport?.disconnect(); } catch {}
   live.status = 'disconnected';
   live.elm = live.poller = live.transport = live.info = null;
   if (live.recording?.rows.length) {
     stopRecordingNotice();
-    await saveSession(app, { name: `Live session ${new Date().toLocaleString()}`, source: 'live', rows: live.recording.rows });
+    await saveSession(app, { name: `Live session ${new Date().toLocaleString()}`, source: wasDemo ? 'demo' : 'live', rows: live.recording.rows });
   }
   stopRecordingNotice();
   live.recording = null;
@@ -390,7 +405,31 @@ async function recordDtcs(app, stored, pending) {
       if (p) await addFlag({ vehicleId: vid, partId: p.id, source: 'dtc', severity: isPending ? 'watch' : dtcSeverity(code), text: `${code} ${describeDtc(code)}`, code: `dtc:${code}` });
     }
   }
+  // Freeze frame (mode 02): conditions when the PCM stored the code. Kept on the code's row for the shop sheet.
+  if (stored.length && live.elm?.readFreezeFrame) {
+    try {
+      const ff = await live.elm.readFreezeFrame();
+      if (ff) {
+        const row = await db.dtcs.where({ vehicleId: vid, code: ff.code || stored[0] }).filter((d) => d.active).first();
+        if (row && !row.freeze) await db.dtcs.update(row.id, { freeze: { ...ff, miles: app.st.vehicle.odometer ?? null } });
+      }
+    } catch (e) { console.warn('freeze frame', e); }
+  }
   await app.refresh({ keepPanel: true });
+}
+
+// Latest live values, for the symptom log's OBD snapshot. null when not connected.
+export function liveSnapshot() {
+  if (live.status !== 'connected' || !live.sample || !Object.keys(live.sample).length) return null;
+  return { at: new Date(live.sample.t || Date.now()).toISOString(), values: { ...live.sample }, codes: [...live.dtcCodes] };
+}
+
+// One-line freeze frame summary.
+export function freezeLine(ff) {
+  if (!ff?.values) return '';
+  const v = ff.values;
+  const f = (k, lab, dp = 0, u = '') => (v[k] != null ? `${lab} ${(+v[k]).toFixed(dp)}${u}` : null);
+  return [f('rpm', '', 0, ' rpm'), f('speed', '', 0, ' mph'), f('coolant', 'ECT', 0, '°F'), f('load', 'load', 0, '%'), f('ltft1', 'LTFT1', 1, '%'), f('ltft2', 'LTFT2', 1, '%'), f('stft1', 'STFT1', 1, '%'), f('stft2', 'STFT2', 1, '%'), f('map', 'MAP', 0, ' kPa'), f('maf', 'MAF', 1, ' g/s'), f('throttle', 'TPS', 0, '%'), f('iat', 'IAT', 0, '°F')].filter(Boolean).join(' · ').trim();
 }
 
 async function saveSession(app, { name, source, rows, mapping, unmatched }) {
@@ -401,7 +440,28 @@ async function saveSession(app, { name, source, rows, mapping, unmatched }) {
   for (const r of rows) {
     for (const h of evaluate(r)) if (!seen.has(h.code)) { seen.add(h.code); alerts.push({ ...h, at: r.t }); }
   }
-  return db.obdSessions.add({ vehicleId: app.st.vehicle.id, date: new Date().toISOString(), name, source, rowCount: rows.length, rows: downsample(rows), stats, alerts, mapping, unmatched });
+  const id = await db.obdSessions.add({ vehicleId: app.st.vehicle.id, date: new Date().toISOString(), name, source, rowCount: rows.length, rows: downsample(rows), stats, alerts, mapping, unmatched });
+  if (source === 'live') await odometerFromDrive(app, rows);
+  return id;
+}
+
+// Adds the distance driven in a live session (from vehicle speed) to the
+// odometer. Fractions carry over so short trips still add up.
+async function odometerFromDrive(app, rows) {
+  try {
+    if (!(await getSetting('obdOdometer', true))) return;
+    const v = app.st.vehicle;
+    if (v.odometer == null) return;
+    const key = `obdOdoCarry:${v.id}`;
+    const total = distanceFromRows(rows) + (await getSetting(key, 0));
+    const whole = Math.floor(total);
+    await setSetting(key, total - whole);
+    if (whole >= 1) {
+      await setOdometer(v.id, v.odometer + whole, new Date().toISOString().slice(0, 10), 'obd');
+      toast(`Odometer +${whole} mi from this drive (${(v.odometer + whole).toLocaleString()} mi)`, 4000);
+      await app.refresh({ keepPanel: true });
+    }
+  } catch (err) { console.error(err); }
 }
 
 async function importCsv(app, el, files) {
@@ -510,12 +570,12 @@ function chooseGauges(app, el) {
 async function openFullscreen(app) {
   document.querySelector('.obd-fs')?.remove();
   const fs = document.createElement('div');
-  const fsStyle = ['compact', 'bars', 'large'].includes(live.cfg.fsStyle) ? live.cfg.fsStyle : 'compact';
+  const fsStyle = ['cockpit', 'compact', 'bars', 'large'].includes(live.cfg.fsStyle) ? live.cfg.fsStyle : 'cockpit';
   fs.className = `obd-fs fs-${fsStyle}`;
   fs.innerHTML = `
     <div class="fs-bar"><b>${esc(app.st.vehicle.name)}</b><span class="status st-${live.status}">${esc(live.status)}</span><span class="muted small" data-hz></span><span class="grow"></span>
       <select data-rate>${RATES.map(([ms, l]) => `<option value="${ms}" ${ms === live.cfg.rateMs ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <select data-style title="Layout">${[['compact', 'Compact'], ['bars', 'Bars'], ['large', 'Large']].map(([k, l]) => `<option value="${k}" ${k === fsStyle ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select data-style title="Layout">${[['cockpit', 'Glance bars'], ['compact', 'Compact'], ['bars', 'Bars'], ['large', 'Large']].map(([k, l]) => `<option value="${k}" ${k === fsStyle ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn small" data-exit>✕ Exit</button></div>
     <div class="fs-gauges">${live.cfg.gauges.map((ch) => gauge(ch)).join('')}</div>
     <ul class="fs-alerts"></ul>`;

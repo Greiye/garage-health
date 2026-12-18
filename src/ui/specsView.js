@@ -1,13 +1,15 @@
 import { db } from '../data/db.js';
-import { esc, modal } from './util.js';
+import { esc, modal, toast, fmtDate } from './util.js';
 import { renderCatalog } from './catalogView.js';
+import { fetchRecalls } from '../data/nhtsa.js';
 
-const modeBar = (m) => `<div class="seg wide">${[['specs', 'Specs'], ['catalog', 'Parts catalog']].map(([k, l]) => `<button class="seg-b ${m === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}</div>`;
+const modeBar = (m) => `<div class="seg wide">${[['specs', 'Specs'], ['catalog', 'Parts catalog'], ['recalls', 'Recalls']].map(([k, l]) => `<button class="seg-b ${m === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}</div>`;
 
 // Per-vehicle spec sheet: fluids, capacities, torque values, part numbers.
 export function renderSpecs(app, el) {
   const mode = app.specMode || 'specs';
   if (mode === 'catalog') return renderCatalog(app, el, { header: modeBar(mode) });
+  if (mode === 'recalls') return renderRecalls(app, el);
   const v = app.st.vehicle;
   const specs = v.specs || [];
   const groups = [...new Set(specs.map((s) => s.group))];
@@ -45,4 +47,33 @@ function edit(app, i) {
       await app.refresh();
     },
   });
+}
+
+// NHTSA recalls and owner complaints for the vehicle's year/make/model.
+function renderRecalls(app, el) {
+  const v = app.st.vehicle;
+  const r = v.recalls;
+  const ymm = [v.year, v.make, v.model].filter(Boolean).join(' ');
+  el.innerHTML = `${modeBar('recalls')}
+    <div class="actions"><button class="btn primary" data-act="fetch">${r ? 'Check again' : 'Check NHTSA'}</button>${r ? `<span class="muted small">Checked ${fmtDate(r.fetchedAt.slice(0, 10))}</span>` : ''}</div>
+    <p class="muted small">Looks up ${esc(ymm || 'this vehicle')} in the NHTSA recall and complaint databases. Only the year, make and model are sent. Recalls are fixed free at a dealer; to see whether one was done on your car, enter the VIN at nhtsa.gov/recalls.</p>
+    ${r ? `<section><h3>Recalls <span class="muted small">${r.recalls.length}</span></h3>${r.recalls.length ? `<ul class="list">${r.recalls.map((x) => `<li class="recall"><div class="row between"><b>${esc(x.component || 'Recall')}</b><span class="muted small">${esc(x.campaign || '')}${x.date ? ` · ${esc(String(x.date).slice(0, 10))}` : ''}</span></div>
+      <div class="small">${esc(x.summary || '')}</div>
+      ${x.consequence ? `<div class="small txt-orange">Risk: ${esc(x.consequence)}</div>` : ''}
+      ${x.remedy ? `<div class="small muted">Fix: ${esc(x.remedy)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">No recalls listed.</p>'}</section>
+    ${r.complaints ? `<section><h3>Most reported problems <span class="muted small">${r.complaints.count} owner complaints</span></h3>${r.complaints.top.length ? `<ul class="list compact">${r.complaints.top.map((c) => `<li class="row-item"><span class="grow">${esc(c.component)}<span class="meter"><i style="width:${(c.count / r.complaints.top[0].count) * 100}%"></i></span></span><b>${c.count}</b></li>`).join('')}</ul><p class="muted small">Common failures reported by owners of this model year. Worth extra attention at inspections.</p>` : '<p class="muted small">None.</p>'}</section>` : ''}` : ''}`;
+  el.onclick = async (e) => {
+    const m = e.target.closest('[data-mode]');
+    if (m) { app.specMode = m.dataset.mode; return renderSpecs(app, el); }
+    const b = e.target.closest('[data-act=fetch]');
+    if (!b) return;
+    b.disabled = true; b.textContent = 'Checking…';
+    try {
+      const res = await fetchRecalls(v);
+      await db.vehicles.update(v.id, { recalls: res });
+      v.recalls = res;
+      toast(`${res.recalls.length} recall${res.recalls.length === 1 ? '' : 's'} found`);
+    } catch (err) { toast(`NHTSA lookup failed: ${err.message}`, 6000); }
+    renderRecalls(app, el);
+  };
 }
