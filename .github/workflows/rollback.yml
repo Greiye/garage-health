@@ -1,0 +1,58 @@
+name: Rollback production
+
+# Redeploys an earlier commit or prod-* tag to GitHub Pages.
+# Actions → Rollback production → Run workflow → enter the tag or SHA.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "prod-* tag or commit SHA to redeploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Resolve commit
+        id: rev
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test --if-present
+      - name: Build
+        env:
+          SHA: ${{ steps.rev.outputs.sha }}
+        run: echo "$SHA" > public/version.txt && npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      # The smoke script lives on main; older commits may not have it.
+      - uses: actions/checkout@v4
+        with: { path: current, sparse-checkout: deploy }
+      - name: Smoke test
+        run: current/deploy/smoke.sh "${{ steps.deployment.outputs.page_url }}" "${{ steps.rev.outputs.sha }}"
+      - name: Summary
+        env:
+          REF: ${{ inputs.ref }}
+          SHA: ${{ steps.rev.outputs.sha }}
+        run: echo "Rolled back production to $REF ($SHA)" >> "$GITHUB_STEP_SUMMARY"

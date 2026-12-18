@@ -32,6 +32,25 @@ db.version(2).stores({
   inspections: '++id, vehicleId, date, status',
 });
 
+// v3: fluid top-ups between services, and fuel fill-ups (MPG, fuel cost)
+db.version(3).stores({
+  topups: '++id, vehicleId, date, fluid',
+  fuel: '++id, vehicleId, date',
+});
+
+// v4 (v3 is taken by the fluid/fuel log): symptom log and known-issue status.
+db.version(4).stores({
+  // Symptom notes for the shop: when it happens, how often, linked OBD snapshot.
+  symptoms: '++id, vehicleId, date, status',
+  // Per-vehicle status of known issues (catalog key or custom), with check results.
+  issues: '++id, vehicleId, key',
+});
+
+// v5: part prices (manual entries and "Price sync" results).
+db.version(5).stores({
+  prices: '++id, vehicleId, partId, sourceId, date',
+});
+
 export async function getSetting(key, fallback = null) {
   const row = await db.settings.get(key);
   return row ? row.value : fallback;
@@ -66,10 +85,14 @@ export async function exportBackup() {
 
 // Settings that belong to this device only (sync credentials and state).
 // obdSpeed: measured adapter requests/s per vehicle. syncObd: this device's choice to send OBD summaries.
-export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'obdSpeed', 'syncObd'];
+export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'shareToken', 'backupPass', 'lastBackup', 'obdSpeed', 'syncObd'];
 
 export async function importBackup(file) {
-  const data = JSON.parse(await file.text());
+  return importBackupData(JSON.parse(await file.text()));
+}
+
+// data: a parsed plain backup (decrypt encrypted ones first, see backupCrypto.js).
+export async function importBackupData(data) {
   if (data.app !== 'garage-health') throw new Error('Not a Garage Health backup file');
   const keep = (await db.settings.toArray()).filter((r) => LOCAL_ONLY_SETTINGS.includes(r.key));
   await db.transaction('rw', db.tables, async () => {

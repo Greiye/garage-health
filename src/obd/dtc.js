@@ -77,18 +77,37 @@ export function dtcSeverity(code) {
   return 'warn';
 }
 
-// Parse a mode 03/07/0A response into codes. Handles CAN (with count byte)
-// and J1850/ISO (no count byte), multi-ECU lines and padding zeros.
+// Parse a mode 03/07/0A response into codes. Handles CAN (with count byte),
+// ISO-TP multi-frame CAN replies ("00C" length line, then "0:", "1:" … frames),
+// J1850/ISO (no count byte, one line per 3 codes), multi-ECU lines and padding zeros.
 export function parseDtcResponse(raw, mode = '43', isCan = false) {
   const lines = raw.split(/[\r\n]+/).map((l) => l.replace(/\s|>/g, '').toUpperCase()).filter(Boolean);
+  // Reassemble multi-frame messages: "0:" starts one, "1:".."F:" continue it.
+  const messages = [];
+  let multi = null;
+  for (const line of lines) {
+    const f = line.match(/^([0-9A-F]):(.*)$/);
+    if (f) {
+      if (f[1] === '0') { multi = f[2]; messages.push(multi); }
+      else if (multi != null) messages[messages.length - 1] = multi = multi + f[2];
+      continue;
+    }
+    multi = null;
+    if (/^[0-9A-F]{3}$/.test(line)) continue; // ISO-TP byte count line
+    messages.push(line);
+  }
   const codes = new Set();
-  for (let line of lines) {
+  for (const line of messages) {
     if (/NODATA|SEARCHING|ERROR|UNABLE/.test(line)) continue;
-    line = line.replace(/^[0-9A-F]:/, ''); // multi-frame CAN index
     const idx = line.indexOf(mode);
     if (idx !== 0) continue;
     let data = line.slice(2);
-    if (isCan) data = data.slice(2);
+    if (isCan) {
+      // The count byte bounds the codes; the rest of the last frame is padding.
+      const count = parseInt(data.slice(0, 2), 16);
+      data = data.slice(2);
+      if (Number.isFinite(count)) data = data.slice(0, count * 4);
+    }
     for (let i = 0; i + 4 <= data.length; i += 4) {
       const c = decodeDtc(data.slice(i, i + 4));
       if (c) codes.add(c);
