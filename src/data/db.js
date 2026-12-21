@@ -84,7 +84,8 @@ export async function exportBackup() {
 }
 
 // Settings that belong to this device only (sync credentials and state).
-export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'shareToken', 'backupPass', 'lastBackup'];
+// obdSpeed: measured adapter requests/s per vehicle. syncObd: this device's choice to send OBD summaries.
+export const LOCAL_ONLY_SETTINGS = ['sync', 'syncState', 'obdAddress', 'obdAdapters', 'keepScreenOn', 'shareToken', 'backupPass', 'lastBackup', 'obdSpeed', 'syncObd'];
 
 export async function importBackup(file) {
   return importBackupData(JSON.parse(await file.text()));
