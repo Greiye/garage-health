@@ -433,3 +433,7 @@ section.wear, section.prices { margin-top: .6rem; }
 .wp-when, .wp-warn { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-upd { text-align: right; font-size: 9px; color: #64748b; margin-top: 2px; }
 .form .check-items label.row-item, .form.checklist > label.row-item { display: flex; flex-direction: row; align-items: flex-start; gap: .6rem; }
+/* Spec source on inspection tests */
+.spec-tag { font-size: .68rem; border: 1px solid currentColor; border-radius: 4px; padding: 0 .3rem; }
+.spec-tag.ok, .spec-src.ok b { color: var(--green); } .spec-tag.unv, .spec-src.unv b { color: var(--yellow); }
+.spec-src { border-left: 3px solid var(--grey); padding-left: .5rem; } .spec-src.ok { border-color: var(--green); } .spec-src.unv { border-color: var(--yellow); }
