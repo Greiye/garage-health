@@ -449,3 +449,7 @@ svg.trend { width: 100%; height: auto; display: block; margin: .4rem 0; }
 .trend .tr-pt { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
 .trend .tr-pt.tr-out { fill: var(--orange); }
 .trend-list { margin-top: .3rem; }
+/* Spec source on inspection tests */
+.spec-tag { font-size: .68rem; border: 1px solid currentColor; border-radius: 4px; padding: 0 .3rem; }
+.spec-tag.ok, .spec-src.ok b { color: var(--green); } .spec-tag.unv, .spec-src.unv b { color: var(--yellow); }
+.spec-src { border-left: 3px solid var(--grey); padding-left: .5rem; } .spec-src.ok { border-color: var(--green); } .spec-src.unv { border-color: var(--yellow); }
